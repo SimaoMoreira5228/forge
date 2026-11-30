@@ -8,32 +8,33 @@ times them all the same way.
 
 ```
 bench/
-  measure.sh   # cold / warm / touch / edit / test timing for every system
-  app/
-    lib/math.c, lib/math.h, src/main.c, tests/math_test.c   # shared sources
-    FORGE_ROOT, FORGE.toml   # forge (system gcc, no downloads)
-    CMakeLists.txt           # cmake (Ninja generator)
-    meson.build              # meson (ninja backend)
-    BUILD.bazel, MODULE.bazel  # bazel (needs rules_cc from the network once)
+  measure.py   # configure / cold / warm / touch / body edit / header edit, median of N
+  generate.py  # chained C project (N libs x M files) with a build file per system
+  app/         # tiny lib + bin + test, identical sources for every system
+    FORGE_ROOT, FORGE.toml     # forge (system gcc, no downloads)
+    CMakeLists.txt             # cmake (Ninja generator)
+    meson.build                # meson (ninja backend)
+    BUILD.bazel, MODULE.bazel  # bazel (rules_cc from the network once)
     BUCK, .buckconfig, .buckroot, toolchains/BUCK  # buck2 (bundled prelude)
 ```
 
-Each tool only reads its own files; output directories differ per system
-(`forge-out/`, `build/`, `builddir/`, `buck-out/`, `bazel-*`), so they do
-not disturb each other. The app has its own `FORGE_ROOT`, which also keeps
-it out of the forge self-host workspace: discovery stops at the first
-`FORGE.toml` going down, and the repo root already has one.
+Each tool only reads its own files and writes to its own output directory, so
+they do not disturb each other. Forge runs against an isolated store
+(`FORGE_STORE_DIR`) that is wiped before the cold case, and every edit case
+uses content that was never built before, so no cache can answer it.
 
 ## Running
 
 ```sh
-bench/measure.sh
+cargo build --release -p forge
+python3 bench/measure.py                      # tiny app
+python3 bench/generate.py /tmp/chain --libs 20 --files 25
+python3 bench/measure.py /tmp/chain --repeats 5
+python3 bench/measure.py --only forge,buck2
 ```
 
-Tool selection: `$FORGE_BIN` (default `target/release/forge` — build it
-with `cargo build --release -p forge`), `$BUCK2_BIN`, `$BAZEL_BIN`, else
-`PATH`. Missing tools print a skip line and never fail the script.
-`CC` defaults to `/usr/bin/gcc`; `CCACHE_DISABLE=1` is forced.
-
-Recorded numbers live in `local/PERFORMANCE.md` (git-ignored scratch),
-not here: this folder holds the runnable benchmark, not its results.
+Tools are taken from `$FORGE_BIN` (default `target/release/forge`),
+`$BUCK2_BIN`, `$BAZEL_BIN`, else `PATH`; missing tools are skipped. Buck1 runs
+only when `$BUCK1_BIN`, `$BUCK1_JAVA_HOME` (JDK 8) and `$BUCK1_PYTHON_DIR` (a
+directory whose `python` is 3.9 or older) are all set. `CC` defaults to
+`/usr/bin/gcc` and `CCACHE_DISABLE=1` is forced.
