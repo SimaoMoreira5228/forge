@@ -1,3 +1,5 @@
+pub mod depfile;
+mod plan_cache;
 pub mod planner;
 pub mod progress;
 pub mod proof;
@@ -14,7 +16,7 @@ use forge_script::discover_packages;
 use forge_script::register::{LoadedWorkspace, load_workspace_resolving};
 use forge_script::rhai_rt::ResolutionContext;
 
-use crate::build::planner::{ActionDag, PlanContext, build_action_dag};
+use crate::build::planner::{ActionDag, PlanContext};
 use crate::build::schedule::execute_dag;
 use crate::cache::Cas;
 use crate::cache::db::CacheDb;
@@ -214,7 +216,14 @@ impl Engine {
 		if let Some(progress) = &mut progress {
 			progress.phase("Lowering actions...");
 		}
-		let dag = build_action_dag(&ctx)?;
+		let context = plan_cache::context_digest(&ctx);
+		if let Some(dag) = plan_cache::load(&self.out_dir(), profile_name, &context) {
+			return Ok((prepared, dag));
+		}
+
+		let (dag, observations) = planner::build_traced_action_dag(&ctx)?;
+		plan_cache::store(&self.out_dir(), profile_name, &context, observations, &dag);
+
 		Ok((prepared, dag))
 	}
 
@@ -343,6 +352,7 @@ impl Engine {
 				outcome: parking_lot::Mutex::new(BuildOutcome::default()),
 				progress: &progress,
 				hash_cache: hasher::HashCache::with_known(db.load_file_hashes()),
+				pinned_roots: depfile::pinned_roots(&toolchains),
 				proofs: parking_lot::Mutex::new(vec![None; dag.specs.len()]),
 			};
 			let executed = execute_dag(&dag, &discovery, |ctx, index| ctx.run(index));
@@ -389,6 +399,7 @@ impl Engine {
 			outcome: parking_lot::Mutex::new(BuildOutcome::default()),
 			progress: &progress,
 			hash_cache: hasher::HashCache::with_known(db.load_file_hashes()),
+			pinned_roots: depfile::pinned_roots(&toolchains),
 			proofs: parking_lot::Mutex::new(vec![None; dag.specs.len()]),
 		};
 
@@ -412,7 +423,12 @@ impl Engine {
 
 		let entries: Vec<crate::build::proof::ActionProof> = exec.proofs.into_inner().into_iter().flatten().collect();
 		if !entries.is_empty() {
-			crate::build::proof::Proof::seal(entries)?.write(&self.out_dir().join("forge.proof"))?;
+			let unpinned: Vec<String> = toolchains
+				.values()
+				.filter(|tool| !tool.pinned)
+				.map(|tool| tool.name.clone())
+				.collect();
+			crate::build::proof::Proof::seal(entries, unpinned)?.write(&self.out_dir().join("forge.proof"))?;
 			crate::build::time_travel::record_revision(&self.workspace, &self.out_dir())?;
 		}
 
@@ -462,6 +478,7 @@ struct ExecContext<'a> {
 	outcome: parking_lot::Mutex<BuildOutcome>,
 	progress: &'a crate::build::progress::Progress,
 	hash_cache: hasher::HashCache,
+	pinned_roots: Vec<PathBuf>,
 	proofs: parking_lot::Mutex<Vec<Option<crate::build::proof::ActionProof>>>,
 }
 
@@ -478,7 +495,7 @@ impl ExecContext<'_> {
 
 		self.progress.started(&spec.name);
 		let action_started = Instant::now();
-		let hash_inputs = spec.inputs.iter().chain(&spec.execution_deps).cloned().collect::<Vec<_>>();
+		let hash_inputs = depfile::hashed_inputs(&self.workspace, spec, &self.pinned_roots)?;
 		let hash_started = Instant::now();
 		let input_hashes = hasher::hash_inputs(&self.workspace, &hash_inputs, &self.hash_cache)
 			.map_err(|e| ForgeDiagnostic::error(codes::inputs::MISSING_INPUT, format!("action `{}`: {e}", spec.name)))?;
@@ -493,10 +510,7 @@ impl ExecContext<'_> {
 			);
 		}
 		let key = compose_key(spec, &input_hashes, &self.profile_fingerprint, self.toolchains)?;
-		let manifest: Vec<(String, String)> = input_hashes
-			.iter()
-			.map(|(path, hash)| (path.to_string_lossy().into_owned(), hash.clone()))
-			.collect();
+		let manifest = manifest_of(&input_hashes);
 		self.db.record_action_inputs(&key, &manifest);
 
 		if !self.force
@@ -614,10 +628,17 @@ impl ExecContext<'_> {
 		let out_tuples: Vec<(PathBuf, forge_core::OutputKind)> =
 			spec.outputs.iter().map(|o| (o.path.clone(), o.kind)).collect();
 		let digests = self.cas.store(&key, &out_tuples, &sandbox)?;
+		let precise = self.precise_key(spec, &key, &sandbox)?;
+		if let Some((precise_key, _)) = &precise {
+			self.cas.alias(&key, precise_key)?;
+		}
 		self.runner.discard(&key);
 		for (rel, kind) in &out_tuples {
 			if matches!(kind, forge_core::OutputKind::File) {
 				self.materialized.record(&self.workspace, rel, &key);
+				if let Some((precise_key, _)) = &precise {
+					self.materialized.record(&self.workspace, rel, precise_key);
+				}
 			}
 		}
 
@@ -636,10 +657,43 @@ impl ExecContext<'_> {
 			let mut outcome = self.outcome.lock();
 			outcome.executed += 1;
 		}
-		self.record_proof(index, spec, &input_hashes, &key, &digests)?;
+		let (proof_key, proof_hashes) = match &precise {
+			Some((precise_key, hashes)) => {
+				self.db.record_action(precise_key, &spec.component, &spec.name);
+				self.db.record_action_inputs(precise_key, &manifest_of(hashes));
+
+				(precise_key.as_str(), hashes)
+			}
+			None => (key.as_str(), &input_hashes),
+		};
+		self.record_proof(index, spec, proof_hashes, proof_key, &digests)?;
 		self.progress
 			.action_finished(&spec.name, false, Some(action_started.elapsed().as_millis()));
 		Ok(())
+	}
+
+	fn precise_key(
+		&self,
+		spec: &ActionSpec,
+		key: &str,
+		sandbox: &Path,
+	) -> Result<Option<(String, BTreeMap<PathBuf, String>)>, ForgeDiagnostic> {
+		let Some(depfile) = &spec.depfile else {
+			return Ok(None);
+		};
+		let Ok(Some(listed)) = depfile::listed_inputs(&self.workspace, &sandbox.join(depfile), &self.pinned_roots) else {
+			return Ok(None);
+		};
+
+		let mut precise: std::collections::BTreeSet<PathBuf> =
+			spec.inputs.iter().chain(&spec.execution_deps).cloned().collect();
+		precise.extend(listed);
+		let precise: Vec<PathBuf> = precise.into_iter().collect();
+		let hashes = hasher::hash_inputs(&self.workspace, &precise, &self.hash_cache)
+			.map_err(|e| ForgeDiagnostic::error(codes::inputs::MISSING_INPUT, format!("action `{}`: {e}", spec.name)))?;
+		let precise_key = compose_key(spec, &hashes, &self.profile_fingerprint, self.toolchains)?;
+
+		Ok((precise_key != key).then_some((precise_key, hashes)))
 	}
 
 	fn record_proof(
@@ -674,6 +728,13 @@ fn dynamic_components(decls: &forge_script::DeclMap) -> std::collections::BTreeS
 		.iter()
 		.filter(|(_, decl)| decl.output_dir.is_some())
 		.map(|(label, _)| label.clone())
+		.collect()
+}
+
+fn manifest_of(hashes: &BTreeMap<PathBuf, String>) -> Vec<(String, String)> {
+	hashes
+		.iter()
+		.map(|(path, hash)| (path.to_string_lossy().into_owned(), hash.clone()))
 		.collect()
 }
 

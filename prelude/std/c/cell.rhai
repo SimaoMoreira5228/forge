@@ -181,7 +181,7 @@ fn compile_one(ctx, src, module_flags) {
 	for flag in ctx.flags {
 		args.push(flag);
 	}
-	args.push("-MMD");
+	args.push("-MD");
 	args.push("-MF");
 	args.push(depfile);
 	args.push("-c");
@@ -197,16 +197,13 @@ fn compile_one(ctx, src, module_flags) {
 		outputs.push(`${stem}.gcno`);
 	}
 
-	let read = ctx.depfile_inputs(depfile);
-	let inputs = if read.len() > 0 { [src] + read } else { [src] + ctx.hdrs };
-	let staged = if read.len() > 0 { ctx.hdrs } else { [] };
-
 	ctx.action(#{
 			name: `compile ${src}`,
 			command: compiler,
 			args: args,
-			inputs: inputs,
-			staged_inputs: staged,
+			inputs: [src],
+			staged_inputs: ctx.hdrs,
+			depfile: depfile,
 			execution_deps: module_deps + static_archives(ctx),
 			outputs: outputs,
 			compile_command: src,

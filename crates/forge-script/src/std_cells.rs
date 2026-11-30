@@ -32,6 +32,7 @@ struct CellEntry {
 	resolve: bool,
 }
 
+#[derive(Debug)]
 pub struct StdCells {
 	scripts: BTreeMap<String, String>,
 	workspace_scripts: Vec<(String, String)>,

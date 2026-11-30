@@ -14,6 +14,7 @@ pub struct ActionDecl {
 	pub inputs: Vec<PathBufArg>,
 	pub execution_deps: Vec<PathBufArg>,
 	pub staged_inputs: Vec<PathBufArg>,
+	pub depfile: Option<String>,
 	pub outputs: Vec<(PathBufArg, bool)>,
 	pub artifact: Option<String>,
 	pub workdir: Option<String>,
@@ -120,7 +121,6 @@ pub struct WorkspaceHooks {
 pub struct CellHooks {
 	pub workspace: WorkspaceHooks,
 	pub artifact_path: ArtifactPath,
-	pub depfile_inputs: Globber,
 	pub lib_path: Box<dyn Fn(&str) -> String>,
 	pub bin: Box<dyn Fn(&str) -> String>,
 	pub tool_bin: Box<dyn Fn(&str) -> String>,
@@ -313,7 +313,6 @@ fn register_component(engine: &mut rhai::Engine, hooks: CellHooks) {
 	let CellHooks {
 		workspace,
 		artifact_path,
-		depfile_inputs,
 		lib_path,
 		bin,
 		tool_bin,
@@ -357,13 +356,6 @@ fn register_component(engine: &mut rhai::Engine, hooks: CellHooks) {
 		"artifact_path",
 		move |_ctx: &mut Map, src: &str, category: &str| -> Result<String, Box<EvalAltResult>> {
 			artifact_path(src, category).map_err(Into::into)
-		},
-	);
-	engine.register_fn(
-		"depfile_inputs",
-		move |_ctx: &mut Map, path: &str| -> Result<rhai::Array, Box<EvalAltResult>> {
-			let inputs = depfile_inputs(path).map_err(Box::<EvalAltResult>::from)?;
-			Ok(inputs.into_iter().map(Dynamic::from).collect())
 		},
 	);
 }
@@ -566,6 +558,7 @@ fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 		Some(v) if v.is_string() => Some(v.clone().into_string().expect("checked string")),
 		_ => None,
 	};
+	let depfile = spec.get("depfile").and_then(|v| v.clone().into_string().ok());
 	let stdout = spec.get("stdout").and_then(|v| v.clone().into_string().ok());
 	let is_test = spec
 		.get("is_test")
@@ -649,6 +642,7 @@ fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 		inputs: list_field("inputs")?,
 		execution_deps,
 		staged_inputs,
+		depfile,
 		outputs,
 		artifact,
 		workdir,

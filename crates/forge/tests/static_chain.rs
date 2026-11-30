@@ -83,10 +83,8 @@ fn editing_a_header_rebuilds_only_the_compiles_that_read_it() {
 	let _ = std::fs::remove_dir_all(&dir);
 	std::fs::create_dir_all(&dir).unwrap();
 	write_chain(&dir);
-	for _ in 0..2 {
-		let (ok, log) = run_forge(&dir, &["build"]);
-		assert!(ok, "warm-up build failed: {log}");
-	}
+	let (ok, log) = run_forge(&dir, &["build"]);
+	assert!(ok, "first build failed: {log}");
 	let (ok, log) = run_forge(&dir, &["build"]);
 	assert!(ok, "no-op build failed: {log}");
 	assert_eq!(executed_actions(&log), 0, "{log}");
@@ -100,5 +98,63 @@ fn editing_a_header_rebuilds_only_the_compiles_that_read_it() {
 	assert!(ok, "build after header edit failed: {log}");
 	let executed = executed_actions(&log);
 	assert!(executed <= 3, "only top.c and app main.c read top.h, got {executed}: {log}");
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn system_headers_read_by_the_compiler_are_hashed_inputs() {
+	if !have_compiler() || !Path::new("/usr/include/stdio.h").is_file() {
+		eprintln!("skipping: no system compiler or libc headers");
+		return;
+	}
+	let dir = std::env::temp_dir().join(format!("forge-system-header-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(dir.join("src")).unwrap();
+	std::fs::write(
+		dir.join("FORGE_ROOT"),
+		"[project]\nname = \"host\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.gcc]\nfrom = \"path\"\npath = \"/usr\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("FORGE.toml"),
+		"[binary.app]\nsrcs = [\"src/main.c\"]\ncompiler = \"gcc\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("src/main.c"),
+		"#include <stdio.h>\nint main(void) { return puts(\"\") < 0; }\n",
+	)
+	.unwrap();
+
+	let (ok, log) = run_forge(&dir, &["build"]);
+
+	assert!(ok, "build failed: {log}");
+	let proof = std::fs::read_to_string(dir.join("forge-out/forge.proof")).unwrap();
+	assert!(
+		proof.contains("/usr/include/stdio.h"),
+		"system headers must be keyed: {proof}"
+	);
+	let proof: serde_json::Value = serde_json::from_str(&proof).unwrap();
+	assert_eq!(proof["unpinned_toolchains"], serde_json::json!(["gcc"]));
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_build_after_the_first_executes_nothing() {
+	if !have_compiler() {
+		eprintln!("skipping: no system compiler");
+		return;
+	}
+	let dir = std::env::temp_dir().join(format!("forge-chain-second-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	write_chain(&dir);
+	let (ok, log) = run_forge(&dir, &["build"]);
+	assert!(ok, "first build failed: {log}");
+
+	let (ok, log) = run_forge(&dir, &["build"]);
+
+	assert!(ok, "second build failed: {log}");
+	assert_eq!(executed_actions(&log), 0, "{log}");
 	let _ = std::fs::remove_dir_all(&dir);
 }

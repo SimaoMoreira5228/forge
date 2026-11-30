@@ -121,6 +121,30 @@ impl Cas {
 			.collect())
 	}
 
+	pub fn alias(&self, from_key: &str, to_key: &str) -> Result<(), ForgeDiagnostic> {
+		let from = self.action_dir(from_key);
+		let to = self.action_dir(to_key);
+		if to.join("manifest.json").exists() {
+			return Ok(());
+		}
+
+		let temporary = to.with_extension(format!("alias-{}", std::process::id()));
+		let _ = fs::remove_dir_all(&temporary);
+		link_tree(&from, &temporary)?;
+		if let Some(parent) = to.parent() {
+			fs::create_dir_all(parent).map_err(|e| ForgeDiagnostic::io(parent, e))?;
+		}
+		match fs::rename(&temporary, &to) {
+			Ok(()) => Ok(()),
+			Err(_) if to.join("manifest.json").exists() => {
+				let _ = fs::remove_dir_all(&temporary);
+
+				Ok(())
+			}
+			Err(e) => Err(ForgeDiagnostic::io(&to, e)),
+		}
+	}
+
 	pub fn gc(&self, max_bytes: u64) -> Result<u64, ForgeDiagnostic> {
 		let store = crate::store::Store::open();
 		let _lease = store.lock("lease")?;
@@ -231,6 +255,20 @@ fn copy_tree(from: &Path, to: &Path) -> Result<String, ForgeDiagnostic> {
 		hasher.update(&copy_file(file, &to.join(rel))?);
 	}
 	Ok(hasher::hex(hasher.finalize().as_bytes()))
+}
+
+fn link_tree(from: &Path, to: &Path) -> Result<(), ForgeDiagnostic> {
+	for entry in walkdir::WalkDir::new(from).into_iter().filter_map(Result::ok) {
+		let rel = entry.path().strip_prefix(from).unwrap_or(entry.path());
+		let target = to.join(rel);
+		if entry.file_type().is_dir() {
+			fs::create_dir_all(&target).map_err(|e| ForgeDiagnostic::io(&target, e))?;
+		} else if fs::hard_link(entry.path(), &target).is_err() {
+			fs::copy(entry.path(), &target).map_err(|e| ForgeDiagnostic::io(&target, e))?;
+		}
+	}
+
+	Ok(())
 }
 
 fn touch_last_accessed(dir: &Path) {

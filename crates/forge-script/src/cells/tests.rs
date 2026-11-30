@@ -7,7 +7,6 @@ fn hooks() -> CellHooks {
 			glob: Box::new(|_| Ok(vec![])),
 		},
 		artifact_path: Box::new(|src, category| Ok(format!("forge-out/{category}/{src}"))),
-		depfile_inputs: Box::new(|_| Ok(vec![])),
 		lib_path: Box::new(|filename| format!("forge-out/lib/modules.a/{filename}")),
 		bin: Box::new(|name| format!("/tools/bin/{name}")),
 		tool_bin: Box::new(|name| format!("/tools/bin/{name}")),
@@ -57,7 +56,6 @@ fn go_cell_compiles_and_links_a_binary_without_imports() {
 			glob: Box::new(|_| Ok(vec![])),
 		},
 		artifact_path: Box::new(|src, category| Ok(format!("forge-out/{category}/{src}"))),
-		depfile_inputs: Box::new(|_| Ok(vec![])),
 		lib_path: Box::new(|filename| format!("forge-out/lib/debug/app/{filename}")),
 		bin: Box::new(|name| format!("/tools/bin/{name}")),
 		tool_bin: Box::new(|_| String::new()),
@@ -119,7 +117,6 @@ fn go_cell_builds_stdlib_closure_with_importcfgs() {
 			glob: Box::new(|_| Ok(vec![])),
 		},
 		artifact_path: Box::new(|src, category| Ok(format!("forge-out/{category}/{src}"))),
-		depfile_inputs: Box::new(|_| Ok(vec![])),
 		lib_path: Box::new(|filename| format!("forge-out/lib/debug/greet/{filename}")),
 		bin: Box::new(|name| format!("/tools/bin/{name}")),
 		tool_bin: Box::new(|_| String::new()),
@@ -173,7 +170,6 @@ fn go_cell_builds_external_test_with_generated_main() {
 			glob: Box::new(|_| Ok(vec![])),
 		},
 		artifact_path: Box::new(|src, category| Ok(format!("forge-out/{category}/{src}"))),
-		depfile_inputs: Box::new(|_| Ok(vec![])),
 		lib_path: Box::new(|filename| format!("forge-out/lib/debug/{filename}")),
 		bin: Box::new(|name| format!("/tools/bin/{name}")),
 		tool_bin: Box::new(|_| String::new()),
@@ -478,46 +474,33 @@ fn prebuilt_map_works() {
 }
 
 #[test]
-fn artifact_and_depfile_callbacks_receive_exact_arguments() {
+fn artifact_callbacks_receive_exact_arguments() {
 	let mut hooks = hooks();
 	hooks.artifact_path = Box::new(|source, category| {
 		assert_eq!((source, category), ("lib/math.c", "custom"));
 		Ok("forge-out/custom/stem".into())
-	});
-	hooks.depfile_inputs = Box::new(|path| {
-		assert_eq!(path, "forge-out/custom/stem.dependencies");
-		Ok(vec!["missing.unusual".into(), "extensionless".into()])
 	});
 	let cell = r#"
         fn plan(ctx) { () }
         fn build(ctx, plan) {
 			let stem = ctx.artifact_path(ctx.srcs[0], "custom");
 			ctx.action(#{ name: "generic", command: "tool", outputs: [stem + ".xyz"],
-				inputs: ctx.depfile_inputs(stem + ".dependencies") });
+				depfile: stem + ".dependencies", staged_inputs: ["extensionless"] });
 		}
     "#;
 	let actions = lower(cell, &plan_of(cell), &component(), hooks).unwrap();
-	assert_eq!(actions[0].inputs, ["missing.unusual", "extensionless"]);
+	assert_eq!(actions[0].depfile.as_deref(), Some("forge-out/custom/stem.dependencies"));
+	assert_eq!(actions[0].staged_inputs, ["extensionless"]);
 	assert_eq!(actions[0].outputs, [("forge-out/custom/stem.xyz".into(), false)]);
 }
 
 #[test]
-fn artifact_and_depfile_callback_errors_reach_the_cell() {
-	for method in ["artifact_path(ctx.srcs[0], \"obj\")", "depfile_inputs(\"explicit.d\")"] {
-		let mut hooks = hooks();
-		hooks.artifact_path = Box::new(|_, _| Err("invalid artifact fragment".into()));
-		hooks.depfile_inputs = Box::new(|_| Err("cannot read depfile".into()));
-		let cell = format!("fn plan(ctx) {{ () }}\nfn build(ctx, plan) {{ ctx.{method}; }}");
-		let error = lower(&cell, &plan_workspace(), &component(), hooks).unwrap_err();
-		assert!(
-			error.to_string().contains(if method.starts_with("artifact") {
-				"invalid artifact fragment"
-			} else {
-				"cannot read depfile"
-			}),
-			"{error}"
-		);
-	}
+fn artifact_callback_errors_reach_the_cell() {
+	let mut hooks = hooks();
+	hooks.artifact_path = Box::new(|_, _| Err("invalid artifact fragment".into()));
+	let cell = "fn plan(ctx) { () }\nfn build(ctx, plan) { ctx.artifact_path(ctx.srcs[0], \"obj\"); }";
+	let error = lower(cell, &plan_workspace(), &component(), hooks).unwrap_err();
+	assert!(error.to_string().contains("invalid artifact fragment"), "{error}");
 }
 
 #[test]
@@ -533,10 +516,6 @@ fn c_cell_owns_coverage_directory_and_suffixes() {
 			Ok(format!("forge-out/{category}/a.o/stem"))
 		});
 		let prefix = if coverage { "profile" } else { "obj" };
-		hooks.depfile_inputs = Box::new(move |path| {
-			assert_eq!(path, format!("forge-out/{prefix}/a.o/stem.o.d"));
-			Ok(vec![])
-		});
 		let script = crate::std_cells::cell_script("c").unwrap();
 		let actions = lower(script, &plan_of(script), &view, hooks).unwrap();
 		let mut outputs = vec![

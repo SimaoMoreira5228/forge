@@ -108,6 +108,7 @@ mod discrimination {
 			inputs: vec![PathBuf::from("src/lib.rs")],
 			execution_deps: vec![],
 			staged_inputs: Vec::new(),
+			depfile: None,
 			outputs: vec![OutputDeclaration {
 				path: "forge-out/lib/debug/libforge.rlib".into(),
 				kind: OutputKind::File,

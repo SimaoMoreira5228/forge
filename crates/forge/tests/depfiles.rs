@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use forge_engine::Engine;
 
 #[test]
-fn planning_depfile_inputs_uses_engine_workspace_not_cwd() {
+fn depfile_inputs_are_read_from_the_engine_workspace_not_cwd() {
 	let dir = std::env::temp_dir().join(format!("forge-depfile-plan-{}", std::process::id()));
 	let _ = std::fs::remove_dir_all(&dir);
 	std::fs::create_dir_all(dir.join("tools/bin")).unwrap();
@@ -38,6 +38,7 @@ fn planning_depfile_inputs_uses_engine_workspace_not_cwd() {
 	)).unwrap();
 	let (_, planned) = engine.plan_dag("debug").unwrap();
 	let compile = planned.specs.iter().find(|s| s.name == "compile src/main.c").unwrap();
+	let hashed = forge_engine::build::depfile::hashed_inputs(&dir, compile, &[]).unwrap();
 	let mut expected: Vec<PathBuf> = [
 		"src/main.c",
 		"unusual.schema",
@@ -56,16 +57,17 @@ fn planning_depfile_inputs_uses_engine_workspace_not_cwd() {
 	.map(PathBuf::from)
 	.collect();
 	expected.sort();
-	assert_eq!(compile.inputs, expected);
+	assert_eq!(hashed, expected);
 	assert!(!dir.join("unusual.schema").exists());
 	assert!(!dir.join("forge-out/bin/debug/app").exists());
 	assert!(
-		forge_engine::store::hasher::hash_inputs(&dir, &compile.inputs, &forge_engine::store::hasher::HashCache::default())
-			.is_err()
+		forge_engine::store::hasher::hash_inputs(&dir, &hashed, &forge_engine::store::hasher::HashCache::default()).is_err()
 	);
 	std::fs::remove_file(dir.join(depfile)).unwrap();
 	std::fs::create_dir(dir.join(depfile)).unwrap();
-	let error = engine.plan_dag("debug").err().expect("directory depfile must fail planning");
+	let error = forge_engine::build::depfile::hashed_inputs(&dir, compile, &[])
+		.err()
+		.expect("directory depfile must fail hashing");
 	assert!(error.to_string().contains("cannot read depfile"), "{error}");
 	std::fs::remove_dir_all(dir).unwrap();
 }

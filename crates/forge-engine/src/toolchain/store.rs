@@ -20,6 +20,7 @@ pub struct ResolvedToolchain {
 	pub bin_dir: PathBuf,
 	pub path_dirs: Vec<PathBuf>,
 	pub digest: String,
+	pub pinned: bool,
 	pub coverage: Option<forge_core::toolchain::catalog::CoverageBackend>,
 	pub worker: Option<forge_core::worker::WorkerProgram>,
 }
@@ -233,6 +234,7 @@ impl ToolchainStore {
 					return Err(toolchain_error(name, format!("path `{}` does not exist", bin_dir.display())));
 				}
 				let mut tool = Self::finish(name, &bin_dir, bin_dir.clone());
+				tool.pinned = false;
 				tool.coverage = self.catalog.get(name).and_then(|entry| entry.coverage.clone());
 				tool.worker = self.catalog.get(name).and_then(|entry| entry.worker.clone());
 				Ok(tool)
@@ -276,6 +278,7 @@ impl ToolchainStore {
 			bin_dir,
 			path_dirs,
 			digest,
+			pinned: true,
 			coverage: None,
 			worker: None,
 		}
@@ -390,6 +393,7 @@ mod tests {
 			bin_dir: root.into(),
 			path_dirs: vec![root.into()],
 			digest: digest.to_string(),
+			pinned: true,
 			coverage: None,
 			worker: None,
 		}

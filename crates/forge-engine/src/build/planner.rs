@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use depfile::depfile_inputs;
 use forge_core::{
 	ActionSpec, ArgumentFile, BuildGraph, ComponentId, ComponentKind, EnvironmentFile, OutputDeclaration, OutputKind,
 	Platform, Profile, WorkerBinding,
@@ -11,6 +10,7 @@ use forge_script::TargetDecl;
 use forge_script::cells::{
 	ActionDecl, CellHooks, CellPlan, CellSession, ComponentView, FetchedSource, ProfileView, WorkspaceHooks, lower, plan,
 };
+use trace::{Observation, PlanTrace, digest_list, digest_text};
 
 use crate::std_cells::StdCells;
 use crate::store::hasher;
@@ -65,9 +65,14 @@ struct Planner<'a> {
 	archive_of: BTreeMap<String, PathBuf>,
 	last_action_of: BTreeMap<String, usize>,
 	plans: BTreeMap<String, CellPlan>,
+	trace: PlanTrace,
 }
 
 pub fn build_action_dag(ctx: &PlanContext<'_>) -> Result<ActionDag, ForgeDiagnostic> {
+	build_traced_action_dag(ctx).map(|(dag, _)| dag)
+}
+
+pub(crate) fn build_traced_action_dag(ctx: &PlanContext<'_>) -> Result<(ActionDag, Vec<Observation>), ForgeDiagnostic> {
 	let order = ctx.graph.topological_order().map_err(cycle_error)?;
 	let mut planner = Planner {
 		ctx,
@@ -76,6 +81,7 @@ pub fn build_action_dag(ctx: &PlanContext<'_>) -> Result<ActionDag, ForgeDiagnos
 		archive_of: BTreeMap::new(),
 		last_action_of: BTreeMap::new(),
 		plans: BTreeMap::new(),
+		trace: PlanTrace::default(),
 	};
 	for id in order {
 		let component = ctx.graph.component(id);
@@ -92,7 +98,9 @@ pub fn build_action_dag(ctx: &PlanContext<'_>) -> Result<ActionDag, ForgeDiagnos
 	planner.adopt_component_inputs();
 	planner.link_execution_edges()?;
 	planner.validate_action_dag()?;
-	Ok(planner.dag)
+	let observations = planner.trace.finish();
+
+	Ok((planner.dag, observations))
 }
 
 impl<'a> Planner<'a> {
@@ -363,6 +371,7 @@ impl<'a> Planner<'a> {
 			inputs: decl.resolved_inputs.clone(),
 			execution_deps: Vec::new(),
 			staged_inputs: Vec::new(),
+			depfile: None,
 			outputs,
 			workdir: None,
 			is_test: false,
@@ -445,17 +454,14 @@ impl<'a> Planner<'a> {
 			.map(|(name, tool)| (name.clone(), tool.root.clone()))
 			.collect();
 		let glob_roots = read_roots.clone();
+		let glob_trace = self.trace.clone();
+		let read_trace = self.trace.clone();
 
 		let hooks = CellHooks {
 			workspace: self.workspace_hooks(),
 			artifact_path: Box::new(move |src, category| {
 				artifact_path(Path::new(src), &artifact_profile_name, &artifact_namespace, category)
 			}),
-			depfile_inputs: {
-				let workspace = self.ctx.workspace.unwrap_or(Path::new(".")).to_path_buf();
-				let roots: Vec<PathBuf> = self.ctx.toolchains.values().map(|tool| tool.root.clone()).collect();
-				Box::new(move |path| depfile_inputs(&workspace, Path::new(path), &roots))
-			},
 			lib_path: Box::new(move |filename| lib_path(&profile_name, &pkg_slug, filename).to_string_lossy().into_owned()),
 			bin: Box::new(move |binary_name| {
 				tool_for_bin
@@ -476,13 +482,27 @@ impl<'a> Planner<'a> {
 				let root = glob_roots
 					.get(toolchain)
 					.ok_or_else(|| format!("unknown toolchain `{toolchain}`"))?;
-				forge_script::glob::toolchain_glob(root, pattern)
+				let hits = forge_script::glob::toolchain_glob(root, pattern)?;
+				glob_trace.record(Observation::ToolchainGlob {
+					root: root.clone(),
+					pattern: pattern.to_string(),
+					digest: Some(digest_list(&hits)),
+				});
+
+				Ok(hits)
 			}),
 			toolchain_read: Box::new(move |toolchain, path| {
 				let root = read_roots
 					.get(toolchain)
 					.ok_or_else(|| format!("unknown toolchain `{toolchain}`"))?;
-				forge_script::glob::toolchain_read(root, path)
+				let text = forge_script::glob::toolchain_read(root, path)?;
+				read_trace.record(Observation::ToolchainRead {
+					root: root.clone(),
+					path: path.to_string(),
+					digest: Some(digest_text(&text)),
+				});
+
+				Ok(text)
 			}),
 			tool_id: Box::new(move || tool_digest.clone()),
 		};
@@ -558,22 +578,8 @@ impl<'a> Planner<'a> {
 
 	fn workspace_hooks(&self) -> WorkspaceHooks {
 		let root = self.ctx.workspace.map(|p| p.to_path_buf()).unwrap_or_default();
-		let reads = root.clone();
-		let globs = root.clone();
-		WorkspaceHooks {
-			read_file: Box::new(move |path: &str| -> Result<String, String> {
-				let full = if Path::new(path).is_absolute() {
-					PathBuf::from(path)
-				} else {
-					reads.join(path)
-				};
-				std::fs::read_to_string(&full).map_err(|e| format!("cannot read {}: {e}", full.display()))
-			}),
-			glob: Box::new(move |pattern: &str| -> Result<Vec<String>, String> {
-				let hits = forge_script::glob::expand_glob(&globs, pattern).map_err(|e| e.to_string())?;
-				Ok(hits.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
-			}),
-		}
+
+		self.trace.workspace_hooks(root)
 	}
 
 	fn register_cell_actions(
@@ -600,6 +606,7 @@ impl<'a> Planner<'a> {
 				inputs: action.inputs.iter().map(PathBuf::from).collect(),
 				execution_deps: action.execution_deps.iter().map(PathBuf::from).collect(),
 				staged_inputs: action.staged_inputs.iter().map(PathBuf::from).collect(),
+				depfile: action.depfile.as_ref().map(PathBuf::from),
 				outputs: action
 					.outputs
 					.iter()
@@ -750,7 +757,7 @@ fn artifact_path(source: &Path, profile: &str, namespace: &str, category: &str) 
 	Ok(format!("forge-out/{category}/{profile}/{namespace}_{stem}_{suffix}"))
 }
 
-mod depfile;
+pub(crate) mod trace;
 
 #[cfg(test)]
 mod tests;

@@ -238,7 +238,7 @@ impl CacheDb {
 			.conn
 			.query_row(
 				"SELECT cache_key FROM actions WHERE component = ?1 AND name = ?2
-                 ORDER BY last_accessed DESC LIMIT 1",
+                 ORDER BY last_accessed DESC, rowid DESC LIMIT 1",
 				[component, name],
 				|row| row.get(0),
 			)

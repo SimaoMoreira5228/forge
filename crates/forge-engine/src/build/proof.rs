@@ -21,6 +21,7 @@ pub struct ActionProof {
 pub struct Proof {
 	pub version: u32,
 	pub digest: String,
+	pub unpinned_toolchains: Vec<String>,
 	pub entries: Vec<ActionProof>,
 }
 
@@ -37,13 +38,14 @@ pub struct Divergence {
 }
 
 impl Proof {
-	pub const VERSION: u32 = 1;
+	pub const VERSION: u32 = 2;
 
-	pub fn seal(entries: Vec<ActionProof>) -> Result<Self, ForgeDiagnostic> {
-		let digest = digest_of(&entries)?;
+	pub fn seal(entries: Vec<ActionProof>, unpinned_toolchains: Vec<String>) -> Result<Self, ForgeDiagnostic> {
+		let digest = digest_of(&entries, &unpinned_toolchains)?;
 		Ok(Self {
 			version: Self::VERSION,
 			digest,
+			unpinned_toolchains,
 			entries,
 		})
 	}
@@ -71,7 +73,7 @@ impl Proof {
 				detail: format!("proof version {} is not {}\n", self.version, Self::VERSION),
 			});
 		}
-		if self.digest != digest_of(&self.entries)? {
+		if self.digest != digest_of(&self.entries, &self.unpinned_toolchains)? {
 			divergences.push(Divergence {
 				action: String::new(),
 				detail: "proof digest does not match its entries\n".to_string(),
@@ -156,7 +158,7 @@ pub fn compare(recorded: &Proof, fresh: &Proof) -> Vec<ReplayDivergence> {
 
 impl Proof {
 	pub fn check_seal(&self) -> Result<(), ForgeDiagnostic> {
-		if self.digest == digest_of(&self.entries)? {
+		if self.digest == digest_of(&self.entries, &self.unpinned_toolchains)? {
 			return Ok(());
 		}
 		Err(ForgeDiagnostic::error(
@@ -172,8 +174,9 @@ fn is_generated(path: &str, produced: &[&str]) -> bool {
 		.any(|output| path == *output || path.strip_prefix(output).is_some_and(|rest| rest.starts_with('/')))
 }
 
-fn digest_of(entries: &[ActionProof]) -> Result<String, ForgeDiagnostic> {
-	let bytes = serde_json::to_vec(entries).map_err(|e| ForgeDiagnostic::error(8, format!("proof encode: {e}")))?;
+fn digest_of(entries: &[ActionProof], unpinned_toolchains: &[String]) -> Result<String, ForgeDiagnostic> {
+	let bytes = serde_json::to_vec(&(entries, unpinned_toolchains))
+		.map_err(|e| ForgeDiagnostic::error(8, format!("proof encode: {e}")))?;
 	Ok(hasher::hex(blake3::hash(&bytes).as_bytes()))
 }
 

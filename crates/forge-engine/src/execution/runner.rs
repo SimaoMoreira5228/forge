@@ -61,6 +61,9 @@ impl SandboxRunner {
 		std::fs::create_dir_all(&dir).map_err(|e| io_err("create sandbox", &dir, e))?;
 		std::fs::create_dir_all(dir.join("tmp")).map_err(|e| io_err("create sandbox tmp", &dir, e))?;
 		for input in spec.inputs.iter().chain(&spec.execution_deps).chain(&spec.staged_inputs) {
+			if input.is_absolute() {
+				continue;
+			}
 			if input.to_str().is_some_and(|path| spec.writes.contains_key(path)) {
 				continue;
 			}
@@ -695,6 +698,7 @@ mod tests {
 			inputs: vec![PathBuf::from("work/f.txt")],
 			execution_deps: Vec::new(),
 			staged_inputs: Vec::new(),
+			depfile: None,
 			outputs: Vec::new(),
 			workdir: Some(PathBuf::from("work")),
 			is_test: false,

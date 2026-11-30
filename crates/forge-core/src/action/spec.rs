@@ -2,24 +2,24 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use blake3::Hasher;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::platform::ConfigTransition;
 use crate::worker::WorkerBinding;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputDeclaration {
 	pub path: PathBuf,
 	pub kind: OutputKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OutputKind {
 	File,
 	Directory,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvironmentFile {
 	pub path: PathBuf,
 	pub line_prefix: Option<String>,
@@ -27,7 +27,7 @@ pub struct EnvironmentFile {
 	pub ignored_keys: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArgumentFile {
 	pub path: PathBuf,
 	pub line_prefix: String,
@@ -35,7 +35,7 @@ pub struct ArgumentFile {
 	pub root_marker: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionSpec {
 	pub name: String,
 	pub component: String,
@@ -45,6 +45,7 @@ pub struct ActionSpec {
 	pub inputs: Vec<PathBuf>,
 	pub execution_deps: Vec<PathBuf>,
 	pub staged_inputs: Vec<PathBuf>,
+	pub depfile: Option<PathBuf>,
 	pub outputs: Vec<OutputDeclaration>,
 	pub workdir: Option<PathBuf>,
 	pub is_test: bool,
@@ -74,6 +75,9 @@ impl ActionSpec {
 		}
 		for dep in &self.execution_deps {
 			put_path(&mut h, dep);
+		}
+		if let Some(depfile) = &self.depfile {
+			put_path(&mut h, depfile);
 		}
 		for o in &self.outputs {
 			put(&mut h, &o.path.to_string_lossy());
@@ -166,6 +170,7 @@ mod tests {
 			inputs: vec![PathBuf::from("math.c")],
 			execution_deps: Vec::new(),
 			staged_inputs: Vec::new(),
+			depfile: None,
 			outputs: vec![OutputDeclaration {
 				path: "math.o".into(),
 				kind: OutputKind::File,

@@ -1,5 +1,5 @@
-use super::depfile::depfile_input_path;
 use super::*;
+use crate::build::depfile::depfile_input_path;
 
 #[test]
 fn artifact_stems_are_generic_stable_and_namespaced() {
@@ -54,14 +54,15 @@ fn depfile_paths_match_both_runner_roots_without_testing_existence() {
 			Some(PathBuf::from("missing.strange"))
 		);
 	}
-	for path in [
-		"../escape",
-		"FORGE_EXEC_ROOT/../escape",
-		"/outside/input",
-		"/workspace-other/input",
-		".",
-	] {
+	for path in ["../escape", "FORGE_EXEC_ROOT/../escape", "."] {
 		assert!(depfile_input_path(workspace, Path::new(path), &toolchains).is_err(), "{path}");
+	}
+	for path in ["/outside/input", "/workspace-other/input", "/usr/include/stdio.h"] {
+		assert_eq!(
+			depfile_input_path(workspace, Path::new(path), &toolchains).unwrap(),
+			Some(PathBuf::from(path)),
+			"host files are hashed in place: {path}"
+		);
 	}
 	assert_eq!(
 		depfile_input_path(workspace, Path::new("FORGE_EXEC_ROOT_suffix/file"), &toolchains).unwrap(),
@@ -138,6 +139,7 @@ fn plan_n_libraries(count: usize) -> ActionDag {
 			bin_dir: workspace.join("bin"),
 			path_dirs: vec![workspace.join("bin")],
 			digest: "0".repeat(64),
+			pinned: true,
 			coverage: None,
 			worker: None,
 		},

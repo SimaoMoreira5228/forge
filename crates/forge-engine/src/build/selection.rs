@@ -90,6 +90,7 @@ mod tests {
 			inputs: inputs.iter().map(PathBuf::from).collect(),
 			execution_deps: Vec::new(),
 			staged_inputs: Vec::new(),
+			depfile: None,
 			outputs: outputs
 				.iter()
 				.map(|path| OutputDeclaration {

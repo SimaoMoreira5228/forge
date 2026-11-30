@@ -562,7 +562,11 @@ fn toolchains(workspace: &Path) -> Result<(), ForgeDiagnostic> {
 	let store = forge_engine::toolchain::ToolchainStore::load(workspace, config)?;
 	for (name, selection) in store.configured() {
 		match store.resolve(name, selection) {
-			Ok(resolved) => println!("{name}: ready at {}", resolved.bin_dir.display()),
+			Ok(resolved) if resolved.pinned => println!("{name}: ready at {}", resolved.bin_dir.display()),
+			Ok(resolved) => println!(
+				"{name}: ready at {} (unpinned: host files outside the binaries are not fingerprinted)",
+				resolved.bin_dir.display()
+			),
 			Err(e) => println!("{name}: not ready ({e})"),
 		}
 	}
