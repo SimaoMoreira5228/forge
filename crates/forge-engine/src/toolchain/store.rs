@@ -5,8 +5,6 @@ use forge_core::Catalog;
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use forge_script::{ToolchainSelection, WorkspaceConfig};
 
-use crate::store::hasher;
-
 pub const EMBEDDED_CATALOG: &str = include_str!("../../../../prelude/toolchains/catalog.toml");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,16 +312,28 @@ pub fn installed_bin_dir(install_root: &Path) -> Option<PathBuf> {
 }
 
 fn find_bin_dir(root: &Path) -> Option<PathBuf> {
-	let mut candidates: Vec<PathBuf> = walkdir::WalkDir::new(root)
-		.into_iter()
-		.flatten()
-		.filter(|e| e.file_type().is_dir() && e.path().join("bin").is_dir())
-		.map(|e| e.path().join("bin"))
-		.collect();
-	candidates.sort_by_key(|p| p.components().count());
-	candidates
-		.into_iter()
-		.find(|bin| std::fs::read_dir(bin).is_ok_and(|entries| entries.flatten().count() > 0))
+	let mut level = vec![root.to_path_buf()];
+	while !level.is_empty() {
+		let mut next = Vec::new();
+		for dir in &level {
+			let bin = dir.join("bin");
+			if std::fs::read_dir(&bin).is_ok_and(|mut entries| entries.next().is_some()) {
+				return Some(bin);
+			}
+		}
+		for dir in &level {
+			let Ok(entries) = std::fs::read_dir(dir) else { continue };
+			let mut children: Vec<PathBuf> = entries
+				.flatten()
+				.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+				.map(|e| e.path())
+				.collect();
+			children.sort();
+			next.extend(children);
+		}
+		level = next;
+	}
+	None
 }
 
 pub const INSTALL_MARKER: &str = ".forge-install.txt";
@@ -353,9 +363,17 @@ fn directory_digest(root: &Path, bin_dirs: &[PathBuf]) -> String {
 		let rel = file.strip_prefix(root).unwrap_or(&file);
 		hasher.update(rel.to_string_lossy().as_bytes());
 		hasher.update(&[0]);
-		if let Ok(bytes) = hasher::hash_file(&file) {
-			hasher.update(&bytes);
+
+		if let Ok(metadata) = std::fs::metadata(&file) {
+			let mtime = metadata
+				.modified()
+				.ok()
+				.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+				.map_or(0, |d| d.as_nanos());
+			hasher.update(&metadata.len().to_le_bytes());
+			hasher.update(&mtime.to_le_bytes());
 		}
+
 		hasher.update(&[1]);
 	}
 	hasher.finalize().to_hex().to_string()
@@ -499,7 +517,7 @@ mod tests {
 
 	#[cfg(unix)]
 	#[test]
-	fn a_symlinked_helper_is_fingerprinted_by_its_contents() {
+	fn a_symlinked_helper_is_fingerprinted_by_its_target_metadata() {
 		let root = std::env::temp_dir().join(format!("forge-toolchain-link-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&root);
 		std::fs::create_dir_all(root.join("bin")).unwrap();
@@ -507,7 +525,8 @@ mod tests {
 		std::fs::write(&binary, "first").unwrap();
 		std::os::unix::fs::symlink(&binary, root.join("bin/helper")).unwrap();
 		let first = directory_digest(&root, &[root.join("bin")]);
-		std::fs::write(&binary, "second").unwrap();
+		std::thread::sleep(std::time::Duration::from_millis(50));
+		std::fs::write(&binary, "second!").unwrap();
 		assert_ne!(first, directory_digest(&root, &[root.join("bin")]));
 		std::fs::remove_dir_all(root).unwrap();
 	}
