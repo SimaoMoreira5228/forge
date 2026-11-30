@@ -236,10 +236,22 @@ fn new_engine() -> rhai::Engine {
 	engine
 }
 
+thread_local! {
+	static COMPILED_CELLS: std::cell::RefCell<std::collections::HashMap<String, rhai::AST>> =
+		std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 fn cell_script(engine: &mut rhai::Engine, script: &str) -> Result<rhai::AST, ForgeDiagnostic> {
-	engine
+	if let Some(ast) = COMPILED_CELLS.with(|cache| cache.borrow().get(script).cloned()) {
+		return Ok(ast);
+	}
+
+	let ast = engine
 		.compile(script)
-		.map_err(|e| ForgeDiagnostic::error(codes::script::PARSE_ERROR, format!("cell failed to parse: {e}")))
+		.map_err(|e| ForgeDiagnostic::error(codes::script::PARSE_ERROR, format!("cell failed to parse: {e}")))?;
+	COMPILED_CELLS.with(|cache| cache.borrow_mut().insert(script.to_string(), ast.clone()));
+
+	Ok(ast)
 }
 
 fn register_emitters(engine: &mut rhai::Engine, actions: &std::rc::Rc<std::cell::RefCell<Vec<ActionDecl>>>) {

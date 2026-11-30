@@ -82,6 +82,10 @@ impl HashCache {
 
 	fn file(&self, path: &Path) -> std::io::Result<[u8; 32]> {
 		let metadata = std::fs::metadata(path)?;
+		self.file_with(path, &metadata)
+	}
+
+	fn file_with(&self, path: &Path, metadata: &std::fs::Metadata) -> std::io::Result<[u8; 32]> {
 		let size = metadata.len();
 		let mtime = metadata
 			.modified()
@@ -95,6 +99,7 @@ impl HashCache {
 		{
 			return Ok(*hash);
 		}
+
 		let hash = hash_file(path)?;
 		self.files.write().insert(path.to_path_buf(), (size, mtime, hash));
 		self.fresh.write().push(path.to_path_buf());
@@ -102,9 +107,11 @@ impl HashCache {
 	}
 
 	pub fn path(&self, path: &Path) -> std::io::Result<[u8; 32]> {
-		if !path.is_dir() {
-			return self.file(path);
+		let metadata = std::fs::metadata(path)?;
+		if !metadata.is_dir() {
+			return self.file_with(path, &metadata);
 		}
+
 		hash_tree(path, &|entry| self.file(entry))
 	}
 }
