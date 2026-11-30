@@ -542,7 +542,7 @@ fn copy_in(src: &Path, dst: &Path) -> Result<(), ForgeDiagnostic> {
 	if dst.exists() {
 		std::fs::remove_file(dst).map_err(|e| io_err("replace input", dst, e))?;
 	}
-	std::fs::copy(src, dst).map(|_| ()).map_err(|e| io_err("copy input", src, e))
+	super::clone::clone_or_copy(src, dst).map_err(|e| io_err("copy input", src, e))
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), ForgeDiagnostic> {
