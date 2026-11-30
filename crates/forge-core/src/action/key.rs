@@ -107,6 +107,7 @@ mod discrimination {
 			args: vec!["--crate-type".into(), "lib".into()],
 			inputs: vec![PathBuf::from("src/lib.rs")],
 			execution_deps: vec![],
+			staged_inputs: Vec::new(),
 			outputs: vec![OutputDeclaration {
 				path: "forge-out/lib/debug/libforge.rlib".into(),
 				kind: OutputKind::File,

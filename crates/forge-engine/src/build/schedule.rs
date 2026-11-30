@@ -135,6 +135,7 @@ mod tests {
 			args: Vec::new(),
 			inputs: Vec::new(),
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs: vec![OutputDeclaration {
 				path: name.into(),
 				kind: OutputKind::File,

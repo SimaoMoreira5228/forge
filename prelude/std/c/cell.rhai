@@ -197,13 +197,16 @@ fn compile_one(ctx, src, module_flags) {
 		outputs.push(`${stem}.gcno`);
 	}
 
-	let inputs = [src] + ctx.hdrs + ctx.depfile_inputs(depfile);
+	let read = ctx.depfile_inputs(depfile);
+	let inputs = if read.len() > 0 { [src] + read } else { [src] + ctx.hdrs };
+	let staged = if read.len() > 0 { ctx.hdrs } else { [] };
 
 	ctx.action(#{
 			name: `compile ${src}`,
 			command: compiler,
 			args: args,
 			inputs: inputs,
+			staged_inputs: staged,
 			execution_deps: module_deps + static_archives(ctx),
 			outputs: outputs,
 			compile_command: src,

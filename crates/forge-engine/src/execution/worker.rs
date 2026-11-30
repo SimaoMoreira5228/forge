@@ -374,6 +374,7 @@ mod tests {
 			args: Vec::new(),
 			inputs: Vec::new(),
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs: vec![OutputDeclaration {
 				path: "probe.out".into(),
 				kind: OutputKind::File,

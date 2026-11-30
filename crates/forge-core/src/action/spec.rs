@@ -44,6 +44,7 @@ pub struct ActionSpec {
 	pub args: Vec<String>,
 	pub inputs: Vec<PathBuf>,
 	pub execution_deps: Vec<PathBuf>,
+	pub staged_inputs: Vec<PathBuf>,
 	pub outputs: Vec<OutputDeclaration>,
 	pub workdir: Option<PathBuf>,
 	pub is_test: bool,
@@ -164,6 +165,7 @@ mod tests {
 			args: vec!["-c".into(), "math.c".into()],
 			inputs: vec![PathBuf::from("math.c")],
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs: vec![OutputDeclaration {
 				path: "math.o".into(),
 				kind: OutputKind::File,

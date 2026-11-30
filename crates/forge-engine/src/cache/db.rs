@@ -9,6 +9,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	("0002_feedback", include_str!("../../migrations/0002_feedback.sql")),
 	("0003_test_stderr", include_str!("../../migrations/0003_test_stderr.sql")),
 	("0004_telemetry", include_str!("../../migrations/0004_telemetry.sql")),
+	("0005_file_hashes", include_str!("../../migrations/0005_file_hashes.sql")),
 ];
 
 const FLUSH_INPUT_ROWS: usize = 4096;
@@ -62,6 +63,51 @@ impl CacheDb {
 		})
 	}
 
+	pub fn load_file_hashes(&self) -> Vec<(String, u64, i64, [u8; 32])> {
+		let state = self.state.lock();
+		let Ok(mut statement) = state.conn.prepare("SELECT path, size, mtime_ns, hash FROM file_hashes") else {
+			return Vec::new();
+		};
+		let Ok(rows) = statement.query_map([], |row| {
+			let hash: Vec<u8> = row.get(3)?;
+			Ok((
+				row.get::<_, String>(0)?,
+				row.get::<_, i64>(1)? as u64,
+				row.get::<_, i64>(2)?,
+				hash,
+			))
+		}) else {
+			return Vec::new();
+		};
+		rows.flatten()
+			.filter_map(|(path, size, mtime, hash)| Some((path, size, mtime, <[u8; 32]>::try_from(hash).ok()?)))
+			.collect()
+	}
+
+	pub fn save_file_hashes(&self, rows: &[(String, u64, i64, [u8; 32])]) {
+		if rows.is_empty() {
+			return;
+		}
+		let mut state = self.state.lock();
+		let conn = &mut state.conn;
+		let result = (|| -> rusqlite::Result<()> {
+			let tx = conn.transaction()?;
+			{
+				let mut statement = tx.prepare(
+					"INSERT INTO file_hashes(path, size, mtime_ns, hash) VALUES (?1, ?2, ?3, ?4)
+					 ON CONFLICT(path) DO UPDATE SET size = ?2, mtime_ns = ?3, hash = ?4",
+				)?;
+				for (path, size, mtime, hash) in rows {
+					statement.execute(rusqlite::params![path, *size as i64, mtime, hash.as_slice()])?;
+				}
+			}
+			tx.commit()
+		})();
+		if let Err(e) = result {
+			eprintln!("warning: could not persist file hashes: {e}");
+		}
+	}
+
 	pub fn flush(&self) {
 		let mut state = self.state.lock();
 		flush_pending(&mut state);
@@ -72,7 +118,7 @@ impl CacheDb {
 			cache_key: cache_key.to_string(),
 			component: component.to_string(),
 			name: name.to_string(),
-			now: now_secs(),
+			now: now_millis(),
 		};
 		let mut state = self.state.lock();
 		state.pending.actions.push(write);
@@ -298,17 +344,34 @@ fn flush_pending(state: &mut DbState) {
 	if state.pending.is_empty() {
 		return;
 	}
+
 	let pending = std::mem::take(&mut state.pending);
-	let conn = &mut state.conn;
-	let _ = conn.execute_batch("BEGIN");
-	if let Ok(mut statement) = conn.prepare("INSERT INTO action_inputs(cache_key, path, hash) VALUES (?1, ?2, ?3)") {
-		for (cache_key, rows) in &pending.inputs {
-			let _ = conn.execute("DELETE FROM action_inputs WHERE cache_key = ?1", [cache_key]);
-			for (path, hash) in rows {
-				let _ = statement.execute(rusqlite::params![cache_key, path, hash]);
-			}
+	if let Err(e) = write_pending(&mut state.conn, &pending) {
+		eprintln!("warning: could not record build telemetry: {e}");
+	}
+}
+
+fn write_pending(conn: &mut Connection, pending: &Pending) -> rusqlite::Result<()> {
+	let tx = conn.transaction()?;
+
+	for (cache_key, rows) in &pending.inputs {
+		let known = tx
+			.query_row(
+				"SELECT 1 FROM action_inputs WHERE cache_key = ?1 LIMIT 1",
+				[cache_key],
+				|_| Ok(()),
+			)
+			.is_ok();
+		if known {
+			continue;
+		}
+
+		let mut insert = tx.prepare_cached("INSERT INTO action_inputs(cache_key, path, hash) VALUES (?1, ?2, ?3)")?;
+		for (path, hash) in rows {
+			insert.execute(rusqlite::params![cache_key, path, hash])?;
 		}
 	}
+
 	for write in &pending.actions {
 		match write {
 			ActionWrite::Seen {
@@ -317,25 +380,33 @@ fn flush_pending(state: &mut DbState) {
 				name,
 				now,
 			} => {
-				let _ = conn.execute(
+				tx.execute(
 					"INSERT INTO actions(cache_key, component, name, created_at, last_accessed)
-                     VALUES (?1, ?2, ?3, ?4, ?4)
-                     ON CONFLICT(cache_key) DO UPDATE SET last_accessed = ?4",
+					 VALUES (?1, ?2, ?3, ?4, ?4)
+					 ON CONFLICT(cache_key) DO UPDATE SET last_accessed = ?4",
 					rusqlite::params![cache_key, component, name, now],
-				);
+				)?;
 			}
 			ActionWrite::CacheHit { cache_key } => {
-				let _ = conn.execute("UPDATE actions SET was_hit = 1 WHERE cache_key = ?1", [cache_key]);
+				tx.execute("UPDATE actions SET was_hit = 1 WHERE cache_key = ?1", [cache_key])?;
 			}
 			ActionWrite::Duration { cache_key, duration_ms } => {
-				let _ = conn.execute(
+				tx.execute(
 					"UPDATE actions SET was_hit = 0, duration_ms = ?2 WHERE cache_key = ?1",
 					rusqlite::params![cache_key, duration_ms],
-				);
+				)?;
 			}
 		}
 	}
-	let _ = conn.execute_batch("COMMIT");
+
+	tx.commit()
+}
+
+fn now_millis() -> i64 {
+	SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map(|d| d.as_millis() as i64)
+		.unwrap_or(0)
 }
 
 fn now_secs() -> i64 {

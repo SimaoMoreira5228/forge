@@ -33,7 +33,12 @@ pub(super) fn select_dag(prepared: &Prepared, dag: &ActionDag, expression: &str)
 	while let Some(index) = pending.pop() {
 		if keep.insert(index) {
 			pending.extend(dag.deps[index].iter().copied());
-			for input in dag.specs[index].inputs.iter().chain(&dag.specs[index].execution_deps) {
+			for input in dag.specs[index]
+				.inputs
+				.iter()
+				.chain(&dag.specs[index].execution_deps)
+				.chain(&dag.specs[index].staged_inputs)
+			{
 				let mut ancestor = Some(input.as_path());
 				while let Some(path) = ancestor {
 					if let Some(&producer) = producers.get(path) {
@@ -84,6 +89,7 @@ mod tests {
 			args: Vec::new(),
 			inputs: inputs.iter().map(PathBuf::from).collect(),
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs: outputs
 				.iter()
 				.map(|path| OutputDeclaration {

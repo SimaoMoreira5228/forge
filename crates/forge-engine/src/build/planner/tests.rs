@@ -1,3 +1,4 @@
+use super::depfile::depfile_input_path;
 use super::*;
 
 #[test]

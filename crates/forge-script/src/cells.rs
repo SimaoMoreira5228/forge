@@ -13,6 +13,7 @@ pub struct ActionDecl {
 	pub args: Vec<String>,
 	pub inputs: Vec<PathBufArg>,
 	pub execution_deps: Vec<PathBufArg>,
+	pub staged_inputs: Vec<PathBufArg>,
 	pub outputs: Vec<(PathBufArg, bool)>,
 	pub artifact: Option<String>,
 	pub workdir: Option<String>,
@@ -509,6 +510,7 @@ fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 		})
 		.collect();
 	let execution_deps = list_field("execution_deps")?;
+	let staged_inputs = list_field("staged_inputs")?;
 
 	let mut env = BTreeMap::new();
 	if let Some(v) = spec.get("env") {
@@ -634,6 +636,7 @@ fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 		args: list_field("args")?,
 		inputs: list_field("inputs")?,
 		execution_deps,
+		staged_inputs,
 		outputs,
 		artifact,
 		workdir,

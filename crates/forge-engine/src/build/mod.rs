@@ -342,10 +342,12 @@ impl Engine {
 				profile_fingerprint: profile.fingerprint(),
 				outcome: parking_lot::Mutex::new(BuildOutcome::default()),
 				progress: &progress,
-				hash_cache: hasher::HashCache::new(),
+				hash_cache: hasher::HashCache::with_known(db.load_file_hashes()),
 				proofs: parking_lot::Mutex::new(vec![None; dag.specs.len()]),
 			};
-			execute_dag(&dag, &discovery, |ctx, index| ctx.run(index))?;
+			let executed = execute_dag(&dag, &discovery, |ctx, index| ctx.run(index));
+			db.save_file_hashes(&discovery.hash_cache.fresh_rows());
+			executed?;
 			db.flush();
 			let (next_prepared, next_dag) = self.plan_dag_locked(profile_name, Some(&progress))?;
 			prepared = next_prepared;
@@ -386,11 +388,13 @@ impl Engine {
 			profile_fingerprint: profile.fingerprint(),
 			outcome: parking_lot::Mutex::new(BuildOutcome::default()),
 			progress: &progress,
-			hash_cache: hasher::HashCache::new(),
+			hash_cache: hasher::HashCache::with_known(db.load_file_hashes()),
 			proofs: parking_lot::Mutex::new(vec![None; dag.specs.len()]),
 		};
 
-		execute_dag(&dag, &exec, |ctx, index| ctx.run(index))?;
+		let executed = execute_dag(&dag, &exec, |ctx, index| ctx.run(index));
+		db.save_file_hashes(&exec.hash_cache.fresh_rows());
+		executed?;
 		db.flush();
 		materialized.save();
 		{

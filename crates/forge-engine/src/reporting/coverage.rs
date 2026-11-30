@@ -392,6 +392,7 @@ mod tests {
 			args: vec![],
 			inputs: vec![],
 			execution_deps: vec![],
+			staged_inputs: Vec::new(),
 			outputs,
 			workdir: None,
 			is_test: true,

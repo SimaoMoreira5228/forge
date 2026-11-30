@@ -83,6 +83,7 @@ mod tests {
 			args,
 			inputs: Vec::new(),
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs: Vec::new(),
 			workdir: None,
 			is_test: false,

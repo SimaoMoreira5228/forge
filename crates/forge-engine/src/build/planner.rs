@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use depfile::depfile_inputs;
 use forge_core::{
 	ActionSpec, ArgumentFile, BuildGraph, ComponentId, ComponentKind, EnvironmentFile, OutputDeclaration, OutputKind,
 	Platform, Profile, WorkerBinding,
@@ -101,6 +102,9 @@ impl<'a> Planner<'a> {
 		spec.inputs = unique.into_iter().collect();
 		let unique: BTreeSet<PathBuf> = spec.execution_deps.iter().cloned().collect();
 		spec.execution_deps = unique.into_iter().collect();
+		let hashed: BTreeSet<&PathBuf> = spec.inputs.iter().collect();
+		let unique: BTreeSet<PathBuf> = spec.staged_inputs.iter().filter(|p| !hashed.contains(p)).cloned().collect();
+		spec.staged_inputs = unique.into_iter().collect();
 
 		let index = self.dag.specs.len();
 		let deps = Vec::new();
@@ -358,6 +362,7 @@ impl<'a> Planner<'a> {
 			args: decl.args.clone(),
 			inputs: decl.resolved_inputs.clone(),
 			execution_deps: Vec::new(),
+			staged_inputs: Vec::new(),
 			outputs,
 			workdir: None,
 			is_test: false,
@@ -594,6 +599,7 @@ impl<'a> Planner<'a> {
 				args: action.args.clone(),
 				inputs: action.inputs.iter().map(PathBuf::from).collect(),
 				execution_deps: action.execution_deps.iter().map(PathBuf::from).collect(),
+				staged_inputs: action.staged_inputs.iter().map(PathBuf::from).collect(),
 				outputs: action
 					.outputs
 					.iter()
@@ -662,11 +668,14 @@ impl<'a> Planner<'a> {
 	}
 
 	fn transitive_archives(&self, id: ComponentId) -> Vec<PathBuf> {
-		self.ctx
-			.graph
-			.transitive_dependencies(id)
-			.iter()
-			.filter_map(|&dep| {
+		let reachable = self.ctx.graph.transitive_dependencies(id);
+		let ordered: Vec<ComponentId> = match self.ctx.graph.topological_order() {
+			Ok(order) => order.into_iter().rev().filter(|dep| reachable.contains(dep)).collect(),
+			Err(_) => reachable.iter().copied().collect(),
+		};
+		ordered
+			.into_iter()
+			.filter_map(|dep| {
 				let dep_label = self.ctx.graph.component(dep).label.to_string();
 				self.archive_of.get(&dep_label).cloned()
 			})
@@ -741,60 +750,7 @@ fn artifact_path(source: &Path, profile: &str, namespace: &str, category: &str) 
 	Ok(format!("forge-out/{category}/{profile}/{namespace}_{stem}_{suffix}"))
 }
 
-fn is_absolute_like(path: &Path) -> bool {
-	path.is_absolute() || matches!(path.components().next(), Some(std::path::Component::RootDir))
-}
-
-fn depfile_inputs(workspace: &Path, depfile: &Path, toolchains: &[PathBuf]) -> Result<Vec<String>, String> {
-	let workspace = std::path::absolute(workspace).map_err(|e| e.to_string())?;
-	let path = workspace.join(depfile);
-	let text = match std::fs::read_to_string(&path) {
-		Ok(text) => text,
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-		Err(e) => return Err(format!("cannot read depfile {}: {e}", path.display())),
-	};
-	forge_core::depfile::parse(&text)
-		.into_iter()
-		.filter_map(|input| depfile_input_path(&workspace, Path::new(&input), toolchains).transpose())
-		.map(|result| result.map(|p| path_string(&p)))
-		.collect()
-}
-
-fn depfile_input_path(workspace: &Path, input: &Path, toolchains: &[PathBuf]) -> Result<Option<PathBuf>, String> {
-	if is_absolute_like(input) && toolchains.iter().any(|root| input.starts_with(root)) {
-		return Ok(None);
-	}
-	let relative = if let Ok(path) = input.strip_prefix("FORGE_EXEC_ROOT") {
-		path
-	} else if is_absolute_like(input) {
-		if let Ok(path) = input.strip_prefix(workspace.join("forge-out/exec")) {
-			path
-		} else if let Ok(path) = input.strip_prefix(workspace.join("forge-out/sandbox")) {
-			let mut components = path.components();
-			components.next();
-			components.as_path()
-		} else {
-			input
-				.strip_prefix(workspace)
-				.map_err(|_| format!("depfile input is outside workspace: {}", input.display()))?
-		}
-	} else {
-		input
-	};
-	let mut normalized = PathBuf::new();
-	for component in relative.components() {
-		match component {
-			std::path::Component::CurDir => {}
-			std::path::Component::Normal(part) => normalized.push(part),
-			std::path::Component::ParentDir if normalized.pop() => {}
-			_ => return Err(format!("depfile input escapes workspace: {}", input.display())),
-		}
-	}
-	if normalized.as_os_str().is_empty() {
-		return Err(format!("depfile input is not a file path: {}", input.display()));
-	}
-	Ok(Some(normalized))
-}
+mod depfile;
 
 #[cfg(test)]
 mod tests;

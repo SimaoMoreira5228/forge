@@ -41,14 +41,43 @@ fn relative_to(root: &Path, path: &Path) -> PathBuf {
 
 type CachedHash = (u64, i64, [u8; 32]);
 
+const RACY_WINDOW_NS: i64 = 2_000_000_000;
+
 #[derive(Default)]
 pub struct HashCache {
 	files: RwLock<HashMap<PathBuf, CachedHash>>,
+	fresh: RwLock<Vec<PathBuf>>,
 }
 
 impl HashCache {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	pub fn with_known(rows: impl IntoIterator<Item = (String, u64, i64, [u8; 32])>) -> Self {
+		let files = rows
+			.into_iter()
+			.map(|(path, size, mtime, hash)| (PathBuf::from(path), (size, mtime, hash)))
+			.collect();
+		Self {
+			files: RwLock::new(files),
+			fresh: RwLock::default(),
+		}
+	}
+
+	pub fn fresh_rows(&self) -> Vec<(String, u64, i64, [u8; 32])> {
+		let now = std::time::SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.map_or(0, |d| d.as_nanos() as i64);
+		let files = self.files.read();
+		self.fresh
+			.read()
+			.iter()
+			.filter_map(|path| {
+				let (size, mtime, hash) = files.get(path)?;
+				(now - mtime > RACY_WINDOW_NS).then(|| (path.to_string_lossy().into_owned(), *size, *mtime, *hash))
+			})
+			.collect()
 	}
 
 	fn file(&self, path: &Path) -> std::io::Result<[u8; 32]> {
@@ -68,6 +97,7 @@ impl HashCache {
 		}
 		let hash = hash_file(path)?;
 		self.files.write().insert(path.to_path_buf(), (size, mtime, hash));
+		self.fresh.write().push(path.to_path_buf());
 		Ok(hash)
 	}
 
