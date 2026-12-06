@@ -191,18 +191,21 @@ pub fn collect_generated_dirs(
 	platform: &forge_core::Platform,
 ) -> Vec<DynamicDir> {
 	let mut dirs = Vec::new();
+	let resolution = crate::rhai_rt::ResolutionContext::default();
+	let context = crate::frontend::FrontendContext {
+		workspace,
+		platform,
+		resolution: &resolution,
+	};
 	for pkg in packages {
 		let Ok(text) = std::fs::read_to_string(&pkg.file) else {
 			continue;
 		};
-		let package_dir = workspace.join(&pkg.package);
-		let decls = if pkg.file.extension().is_some_and(|e| e == "rhai") {
-			crate::rhai_rt::run_forge_rhai(&text, &package_dir, platform)
-				.map(|output| output.targets)
-				.unwrap_or_default()
-		} else {
-			crate::parser::parse_forge_toml(&text).unwrap_or_default()
+		let Some(frontend) = crate::frontend::named(pkg.frontend) else {
+			continue;
 		};
+		let outputs = frontend.load(&context, pkg, &text).unwrap_or_default();
+		let decls = outputs.into_iter().flat_map(|loaded| loaded.output.targets);
 		for decl in decls {
 			if decl.kind == crate::document::TargetKind::Rule
 				&& let Some(dir) = decl.output_dir
@@ -316,8 +319,12 @@ pub fn load_workspace_resolving(
 		}
 	}
 
+	let context = crate::frontend::FrontendContext {
+		workspace,
+		platform,
+		resolution,
+	};
 	for pkg in packages {
-		let package_dir = workspace.join(&pkg.package);
 		let text = match std::fs::read_to_string(&pkg.file) {
 			Ok(text) => text,
 			Err(e) => {
@@ -328,36 +335,37 @@ pub fn load_workspace_resolving(
 				continue;
 			}
 		};
-		let parsed = if pkg.file.extension().is_some_and(|e| e == "rhai") {
-			crate::rhai_rt::run_forge_rhai_resolving(&text, &package_dir, platform, &empty_config, resolution).and_then(
-				|output| {
-					if output.imported_lock.is_some() {
-						return Err(ForgeDiagnostic::error(
-							101,
-							format!(
-								"{}: imported lock authority may only be declared by a workspace cell",
-								pkg.file.display()
-							),
-						));
-					}
-					dependencies.extend(output.dependencies);
-					requirements.extend(output.requirements);
-					candidates.extend(output.candidates);
-					Ok(output.targets)
-				},
-			)
-		} else {
-			crate::parser::parse_forge_toml(&text)
+		let Some(frontend) = crate::frontend::named(pkg.frontend) else {
+			sink.push(ForgeDiagnostic::error(
+				101,
+				format!("{}: unknown frontend `{}`", pkg.file.display(), pkg.frontend),
+			));
+			continue;
 		};
-		let file_decls = match parsed {
-			Ok(decls) => decls,
+		let outputs = match frontend.load(&context, pkg, &text) {
+			Ok(outputs) => outputs,
 			Err(e) => {
 				sink.push(e);
 				continue;
 			}
 		};
-
-		files.push((pkg.package.clone(), file_decls));
+		for loaded in outputs {
+			let output = loaded.output;
+			if output.imported_lock.is_some() {
+				sink.push(ForgeDiagnostic::error(
+					101,
+					format!(
+						"{}: imported lock authority may only be declared by a workspace cell",
+						pkg.file.display()
+					),
+				));
+				continue;
+			}
+			dependencies.extend(output.dependencies);
+			requirements.extend(output.requirements);
+			candidates.extend(output.candidates);
+			files.push((loaded.package, output.targets));
+		}
 	}
 
 	if imported_lock.is_some() && (!requirements.is_empty() || !candidates.is_empty()) {
@@ -472,6 +480,7 @@ mod tests {
 		let packages = vec![PackageSource {
 			package: String::new(),
 			file,
+			frontend: "rhai",
 		}];
 		let context = crate::rhai_rt::ResolutionContext {
 			resolving: true,
@@ -500,6 +509,7 @@ mod tests {
 		let packages = vec![PackageSource {
 			package: String::new(),
 			file: dir.join("FORGE.toml"),
+			frontend: "toml",
 		}];
 		let config = crate::workspace::WorkspaceConfig::parse("[cell.demo]\nname = \"boot\"\n").unwrap();
 		let scripts = vec![(
@@ -597,6 +607,7 @@ mod tests {
 		let packages = vec![PackageSource {
 			package: String::new(),
 			file: path.clone(),
+			frontend: "rhai",
 		}];
 		for (script, expected) in [
 			(r#"imported_lock("external.lock");"#, "only be declared by a workspace cell"),

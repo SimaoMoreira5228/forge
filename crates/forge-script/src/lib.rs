@@ -2,6 +2,7 @@ pub mod cells;
 pub mod dep_graph;
 pub mod discover;
 pub mod document;
+pub mod frontend;
 pub mod glob;
 pub mod parser;
 pub mod register;

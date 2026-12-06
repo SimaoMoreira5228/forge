@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use forge_diagnostics::ForgeDiagnostic;
 
 use crate::discover::discover_packages;
+use crate::frontend::Frontend;
 
 pub fn canonical(text: &str) -> Result<String, ForgeDiagnostic> {
 	let mut doc: toml_edit::DocumentMut = text
@@ -31,14 +32,18 @@ fn format_table(table: &mut toml_edit::Table) {
 	}
 }
 
+fn frontend_of(path: &Path) -> Option<&'static dyn Frontend> {
+	let name = path.file_name()?.to_str()?;
+	crate::frontend::owning(name)
+}
+
 fn canonical_file(path: &Path) -> Result<String, ForgeDiagnostic> {
 	let original =
 		std::fs::read_to_string(path).map_err(|e| ForgeDiagnostic::error(8, format!("{}: {e}", path.display())))?;
-	match path.extension().and_then(|e| e.to_str()) {
-		Some("toml") => canonical(&original),
-		Some("rhai") => crate::rhai_fmt::canonical(&original),
-		_ => Ok(original),
-	}
+	let Some(format) = frontend_of(path).and_then(|frontend| frontend.formatter()) else {
+		return Ok(original);
+	};
+	format(&original)
 }
 
 fn needs_format(path: &Path) -> Result<bool, ForgeDiagnostic> {
@@ -69,8 +74,8 @@ pub fn fmt_workspace(
 	for pkg in &packages {
 		files.push(pkg.file.clone());
 		if let Some(dir) = pkg.file.parent() {
-			for sibling in ["FORGE.toml", "FORGE.rhai"] {
-				let candidate = dir.join(sibling);
+			for frontend in crate::frontend::all() {
+				let candidate = dir.join(frontend.file_name());
 				if candidate != pkg.file && candidate.is_file() {
 					files.push(candidate);
 				}
@@ -81,7 +86,7 @@ pub fn fmt_workspace(
 	files.dedup();
 	let mut changed = Vec::new();
 	for file in &files {
-		let is_formattable = file.extension().is_some_and(|e| e == "toml" || e == "rhai");
+		let is_formattable = frontend_of(file).is_some_and(|frontend| frontend.formatter().is_some());
 		if !is_formattable {
 			continue;
 		}
@@ -134,6 +139,7 @@ mod tests {
 		let discovery = crate::workspace::Discovery {
 			include: vec![".".into()],
 			exclude: vec![],
+			frontends: crate::frontend::default_names(),
 		};
 		let changed = fmt_workspace(&dir, &discovery, false).unwrap();
 		assert_eq!(changed.len(), 4);

@@ -51,6 +51,7 @@ pub struct GitPatch {
 pub struct Discovery {
 	pub include: Vec<PathBuf>,
 	pub exclude: Vec<String>,
+	pub frontends: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -162,6 +163,8 @@ impl WorkspaceConfig {
 			include: Option<Vec<String>>,
 			#[serde(default)]
 			exclude: Vec<String>,
+			#[serde(default)]
+			frontends: Option<Vec<String>>,
 		}
 
 		#[derive(Deserialize)]
@@ -411,6 +414,7 @@ impl WorkspaceConfig {
 					.map(PathBuf::from)
 					.collect(),
 				exclude: raw.discovery.exclude,
+				frontends: raw.discovery.frontends.unwrap_or_else(crate::frontend::default_names),
 			},
 			toolchains,
 			profiles,
