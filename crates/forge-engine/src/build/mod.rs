@@ -14,8 +14,8 @@ use exec::ExecContext;
 use forge_core::{ActionSpec, ComponentKind};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use forge_script::discover_packages;
+use forge_script::host::ResolutionContext;
 use forge_script::register::{LoadedWorkspace, load_workspace_resolving};
-use forge_script::rhai_rt::ResolutionContext;
 
 use crate::build::planner::{ActionDag, PlanContext};
 use crate::build::schedule::execute_dag;

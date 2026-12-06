@@ -1,7 +1,7 @@
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use toml_edit::{Item, Value};
 
-use crate::document::{FieldsBuilder, PlatformOverride, TargetDecl, TargetKind};
+use crate::declaration::{FieldsBuilder, PlatformOverride, TargetDecl, TargetKind};
 
 pub fn parse_forge_toml(text: &str) -> Result<Vec<TargetDecl>, ForgeDiagnostic> {
 	let doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| syntax_error(&e, text))?;
@@ -219,9 +219,9 @@ fn apply_env(
 fn dispatch_list(
 	builder: &mut FieldsBuilder,
 	key: &str,
-	values: Vec<crate::document::Value>,
+	values: Vec<crate::declaration::Value>,
 ) -> Result<(), ForgeDiagnostic> {
-	let strings: Vec<String> = values.into_iter().map(crate::document::Value::into_string).collect();
+	let strings: Vec<String> = values.into_iter().map(crate::declaration::Value::into_string).collect();
 	if key == "outputs" {
 		for s in strings {
 			builder.output_entry(s)?;
@@ -266,11 +266,11 @@ fn enrich(d: ForgeDiagnostic, file_text: &str) -> ForgeDiagnostic {
 	d.with_source("FORGE.toml", file_text)
 }
 
-pub fn interpolate(text: &str) -> Result<crate::document::Value, ForgeDiagnostic> {
+pub fn interpolate(text: &str) -> Result<crate::declaration::Value, ForgeDiagnostic> {
 	let bytes = text.as_bytes();
 	let mut out = String::new();
 	let mut i = 0;
-	let mut deferred: Option<crate::document::Value> = None;
+	let mut deferred: Option<crate::declaration::Value> = None;
 
 	while i < bytes.len() {
 		if text[i..].starts_with("\\${") {
@@ -293,7 +293,7 @@ pub fn interpolate(text: &str) -> Result<crate::document::Value, ForgeDiagnostic
 			return Err(bad_expr("only one built-in call per value is supported"));
 		}
 		match &value {
-			crate::document::Value::Text(s) => out.push_str(s),
+			crate::declaration::Value::Text(s) => out.push_str(s),
 			_ => {
 				if !out.trim().is_empty() {
 					return Err(bad_expr("a built-in call must be the entire value"));
@@ -306,11 +306,11 @@ pub fn interpolate(text: &str) -> Result<crate::document::Value, ForgeDiagnostic
 
 	Ok(match deferred {
 		Some(v) => v,
-		None => crate::document::Value::Text(out),
+		None => crate::declaration::Value::Text(out),
 	})
 }
 
-fn eval_expr(expr: &str) -> Result<crate::document::Value, ForgeDiagnostic> {
+fn eval_expr(expr: &str) -> Result<crate::declaration::Value, ForgeDiagnostic> {
 	let expr = expr.trim();
 	let Some((name, arg)) = expr.split_once('(') else {
 		return Err(bad_expr(format!("unsupported expression `{expr}`")));
@@ -318,8 +318,8 @@ fn eval_expr(expr: &str) -> Result<crate::document::Value, ForgeDiagnostic> {
 	let arg = arg.trim().strip_suffix(')').ok_or_else(|| bad_expr("missing closing `)`"))?;
 	let arg = arg.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
 	match name.trim() {
-		"glob" => Ok(crate::document::Value::Glob(arg)),
-		"glob_files" => Ok(crate::document::Value::GlobFiles(arg)),
+		"glob" => Ok(crate::declaration::Value::Glob(arg)),
+		"glob_files" => Ok(crate::declaration::Value::GlobFiles(arg)),
 		other => Err(bad_expr(format!("unknown built-in `{other}`; supported: glob, glob_files"))),
 	}
 }

@@ -1,6 +1,10 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::rc::Rc;
 
-use crate::rhai_rt::run_forge_rhai;
+use super::{run_forge_rhai, run_forge_rhai_configured, run_forge_rhai_resolving};
+use crate::host::{ResolutionContext, unresolved_fetch};
 
 #[test]
 fn rhai_registers_components() {
@@ -71,7 +75,7 @@ name = "first"
 name = "second"
 "#;
 	let output = run_forge_rhai(script, Path::new("."), &forge_core::Platform::host()).unwrap();
-	let expected = crate::parser::parse_forge_toml(text).unwrap();
+	let expected = crate::frontend::toml::parse_forge_toml(text).unwrap();
 	assert_eq!(output.targets[0].metadata, expected[0].metadata);
 	assert!(output.targets[0].fields_set.contains("metadata"));
 	assert!(output.targets[0].env.is_empty());
@@ -198,7 +202,7 @@ fn rhai_glob_miss_is_an_error() {
 fn overlays_replace_lists_and_merge_env() {
 	use forge_core::Platform;
 
-	let mut decls = crate::parser::parse_forge_toml(
+	let mut decls = crate::frontend::toml::parse_forge_toml(
 		r#"
 [binary.app]
 srcs     = ["main.c"]
@@ -223,7 +227,7 @@ env      = { EXTRA = "yes" }
 	assert_eq!(decls[0].env.get("COMMON").map(String::as_str), Some("1"), "env merges");
 	assert_eq!(decls[0].env.get("EXTRA").map(String::as_str), Some("yes"));
 
-	let mut fresh = crate::parser::parse_forge_toml(
+	let mut fresh = crate::frontend::toml::parse_forge_toml(
 		r#"
 [binary.app]
 srcs     = ["main.c"]
@@ -254,7 +258,7 @@ env      = { EXTRA = "yes" }
 fn named_overrides_match_by_declaration_coverage() {
 	use forge_core::Platform;
 
-	let mut decls = crate::parser::parse_forge_toml(
+	let mut decls = crate::frontend::toml::parse_forge_toml(
 		r#"
 [binary.fw]
 srcs = ["fw.c"]
@@ -277,7 +281,7 @@ compiler = "arm-none-eabi-gcc"
 	assert_eq!(decls[0].compiler.as_deref(), Some("arm-none-eabi-gcc"));
 
 	let host = Platform::host();
-	decls[0] = crate::parser::parse_forge_toml(
+	decls[0] = crate::frontend::toml::parse_forge_toml(
 		"[binary.fw]\nsrcs = [\"fw.c\"]\n\n[binary.fw.target.embedded_arm]\ncompiler = \"arm-none-eabi-gcc\"\n",
 	)
 	.unwrap()
@@ -285,4 +289,74 @@ compiler = "arm-none-eabi-gcc"
 	.unwrap();
 	decls[0].apply_platform_overrides(&host, &declared);
 	assert_eq!(decls[0].compiler, None);
+}
+
+#[test]
+fn fetch_declares_a_url_until_the_engine_supplies_its_bytes() {
+	let platform = forge_core::Platform::host();
+	let config = toml::Table::new();
+	let script = r#"if resolving_dependencies { throw "unexpected resolution"; }"#;
+	run_forge_rhai(script, Path::new("."), &platform).unwrap();
+	run_forge_rhai_configured(script, Path::new("."), &platform, &config).unwrap();
+
+	let context = ResolutionContext {
+		resolving: true,
+		..Default::default()
+	};
+	let error = run_forge_rhai_resolving(
+		r#"fetch("https://example.invalid/metadata");"#,
+		Path::new("."),
+		&platform,
+		&config,
+		&context,
+	)
+	.unwrap_err();
+	assert!(unresolved_fetch(&error), "{error}");
+	assert!(error.to_string().contains("https://example.invalid/metadata"), "{error}");
+	assert_eq!(*context.requested.borrow(), ["https://example.invalid/metadata"]);
+
+	let supplied = ResolutionContext {
+		resolving: true,
+		bytes: BTreeMap::from([("metadata".to_string(), "payload".to_string())]),
+		..Default::default()
+	};
+	let script = r#"if !resolving_dependencies { throw "not resolving"; } binary(fetch("metadata"), #{});"#;
+	let output = run_forge_rhai_resolving(script, Path::new("."), &platform, &config, &supplied).unwrap();
+	assert_eq!(output.targets[0].name, "payload");
+	assert!(supplied.requested.borrow().is_empty());
+
+	assert!(
+		run_forge_rhai(
+			r#"let resolving_dependencies = true; fetch("metadata");"#,
+			Path::new("."),
+			&platform
+		)
+		.is_err()
+	);
+}
+
+#[test]
+fn the_scratch_map_and_the_selection_survive_a_resolution() {
+	let platform = forge_core::Platform::host();
+	let config = toml::Table::new();
+	let context = ResolutionContext {
+		resolving: true,
+		selected: Rc::new(RefCell::new(BTreeMap::from([("demo".to_string(), "1.2.3".to_string())]))),
+		..Default::default()
+	};
+	let script = r#"
+		scratch_put("parsed", json_encode([#{ vers: "1.2.3", features: #{ turbo: ["dep:helper"] } }]));
+		let index = json_decode(scratch_get("parsed"));
+		if index[0].vers != selected_packages.demo { throw "the selection is not the cell's to interpret"; }
+		if index[0].features.turbo[0] != "dep:helper" { throw "json_encode did not round-trip"; }
+		if scratch_get("absent") != () { throw "an absent key must be unit"; }
+		dependency_candidate("demo", index[0].vers, "https://cdn.invalid/demo", "sha", []);
+	"#;
+	let output = run_forge_rhai_resolving(script, Path::new("."), &platform, &config, &context).unwrap();
+	assert_eq!(output.candidates.len(), 1);
+	assert_eq!(output.candidates[0].version, forge_core::Version::new(1, 2, 3));
+	assert_eq!(
+		context.scratch.borrow().get("parsed").map(String::as_str),
+		Some(r#"[{"features":{"turbo":["dep:helper"]},"vers":"1.2.3"}]"#)
+	);
 }

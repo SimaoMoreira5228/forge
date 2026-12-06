@@ -1,17 +1,26 @@
-mod forge_rhai;
-mod forge_toml;
+pub mod rhai;
+pub mod toml;
 
 use std::path::Path;
 
 use forge_diagnostics::ForgeDiagnostic;
 
-use crate::discover::PackageSource;
-use crate::rhai_rt::{ResolutionContext, ScriptOutput};
+use crate::discovery::PackageSource;
+use crate::host::ResolutionContext;
 
-pub use forge_rhai::RhaiFrontend;
-pub use forge_toml::TomlFrontend;
+pub use rhai::RhaiFrontend;
+pub use toml::TomlFrontend;
 
 pub type Formatter = fn(&str) -> Result<String, ForgeDiagnostic>;
+
+#[derive(Debug, Clone)]
+pub struct FrontendOutput {
+	pub targets: Vec<crate::declaration::TargetDecl>,
+	pub dependencies: Vec<forge_core::DependencyRequest>,
+	pub requirements: Vec<forge_core::DependencyRequirement>,
+	pub candidates: Vec<forge_core::PackageCandidate>,
+	pub imported_lock: Option<String>,
+}
 
 pub struct FrontendContext<'a> {
 	pub workspace: &'a Path,
@@ -22,7 +31,7 @@ pub struct FrontendContext<'a> {
 #[derive(Debug, Clone)]
 pub struct PackageOutput {
 	pub package: String,
-	pub output: ScriptOutput,
+	pub output: FrontendOutput,
 }
 
 pub trait Frontend: Sync {

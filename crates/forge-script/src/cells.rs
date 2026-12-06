@@ -266,23 +266,8 @@ fn register_emitters(engine: &mut rhai::Engine, actions: &std::rc::Rc<std::cell:
 
 fn register_workspace(engine: &mut rhai::Engine, hooks: WorkspaceHooks) {
 	let WorkspaceHooks { read_file, glob } = hooks;
-	engine.register_fn(
-		"read_file",
-		move |_ctx: &mut Map, path: &str| -> Result<String, Box<EvalAltResult>> { read_file(path).map_err(|e| e.into()) },
-	);
-	engine.register_fn("json_decode", |text: &str| -> Result<Dynamic, Box<EvalAltResult>> {
-		crate::rhai_rt::json_decode(text).map_err(Into::into)
-	});
-	engine.register_fn("toml_decode", |text: &str| -> Result<Map, Box<EvalAltResult>> {
-		crate::rhai_rt::toml_decode(text).map_err(Into::into)
-	});
-	engine.register_fn(
-		"glob",
-		move |_ctx: &mut Map, pattern: &str| -> Result<rhai::Array, Box<EvalAltResult>> {
-			let files = glob(pattern).map_err(|e| -> Box<EvalAltResult> { e.into() })?;
-			Ok(files.into_iter().map(Dynamic::from).collect())
-		},
-	);
+	crate::host::rhai::register_workspace_files(engine, read_file, glob, crate::host::rhai::CallStyle::Method);
+	crate::host::rhai::register_data(engine);
 }
 
 fn register_plan_ops(engine: &mut rhai::Engine) {
@@ -394,12 +379,12 @@ fn context_map(session: &CellSession, component: Option<&ComponentView>) -> Map 
 	ctx.insert("profile".into(), Dynamic::from(profile_to_map(&session.profile)));
 	ctx.insert(
 		"cell_config".into(),
-		crate::rhai_rt::toml_value_to_dynamic(toml::Value::Table(session.cell_config.clone())).expect("valid TOML value"),
+		crate::host::rhai::toml_to_dynamic(toml::Value::Table(session.cell_config.clone())).expect("valid TOML value"),
 	);
 	let targets: rhai::Array = session
 		.targets
 		.iter()
-		.map(|table| crate::rhai_rt::toml_value_to_dynamic(toml::Value::Table(table.clone())).expect("valid TOML value"))
+		.map(|table| crate::host::rhai::toml_to_dynamic(toml::Value::Table(table.clone())).expect("valid TOML value"))
 		.collect();
 	ctx.insert("targets".into(), Dynamic::from(targets));
 
@@ -450,7 +435,7 @@ fn context_map(session: &CellSession, component: Option<&ComponentView>) -> Map 
 	ctx.insert("env".into(), Dynamic::from(env));
 	ctx.insert(
 		"metadata".into(),
-		crate::rhai_rt::toml_value_to_dynamic(toml::Value::Table(component.metadata.clone())).expect("valid TOML value"),
+		crate::host::rhai::toml_to_dynamic(toml::Value::Table(component.metadata.clone())).expect("valid TOML value"),
 	);
 	ctx
 }
@@ -468,7 +453,7 @@ fn profile_to_map(profile: &ProfileView) -> Map {
 	insert_list(&mut m, "sanitizers", &profile.sanitizers);
 	m.insert(
 		"options".into(),
-		crate::rhai_rt::toml_value_to_dynamic(toml::Value::Table(profile.options.clone())).expect("valid TOML value"),
+		crate::host::rhai::toml_to_dynamic(toml::Value::Table(profile.options.clone())).expect("valid TOML value"),
 	);
 	if let Some(build) = &profile.build {
 		m.insert("build".into(), Dynamic::from(profile_to_map(build)));

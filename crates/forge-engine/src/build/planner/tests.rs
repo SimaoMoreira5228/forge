@@ -98,7 +98,8 @@ fn build(ctx, plan) {
 "#;
 
 fn library_decl(name: &str) -> forge_script::TargetDecl {
-	let mut builder = forge_script::document::FieldsBuilder::new(forge_script::document::TargetKind::Library, name).unwrap();
+	let mut builder =
+		forge_script::declaration::FieldsBuilder::new(forge_script::declaration::TargetKind::Library, name).unwrap();
 	builder.string_list("srcs", vec![format!("src/{name}.c")]).unwrap();
 	builder.finish().unwrap()
 }

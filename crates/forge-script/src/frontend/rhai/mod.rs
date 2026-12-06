@@ -1,7 +1,15 @@
+mod declarations;
+mod format;
+mod runtime;
+#[cfg(test)]
+mod tests;
+
+pub use runtime::{run_forge_rhai, run_forge_rhai_configured, run_forge_rhai_resolve, run_forge_rhai_resolving};
+
 use forge_diagnostics::ForgeDiagnostic;
 
 use super::{Formatter, Frontend, FrontendContext, PackageOutput};
-use crate::discover::PackageSource;
+use crate::discovery::PackageSource;
 
 pub struct RhaiFrontend;
 
@@ -21,13 +29,8 @@ impl Frontend for RhaiFrontend {
 		text: &str,
 	) -> Result<Vec<PackageOutput>, ForgeDiagnostic> {
 		let package_dir = context.workspace.join(&source.package);
-		let output = crate::rhai_rt::run_forge_rhai_resolving(
-			text,
-			&package_dir,
-			context.platform,
-			&toml::Table::new(),
-			context.resolution,
-		)?;
+		let output =
+			run_forge_rhai_resolving(text, &package_dir, context.platform, &toml::Table::new(), context.resolution)?;
 		Ok(vec![PackageOutput {
 			package: source.package.clone(),
 			output,
@@ -35,6 +38,6 @@ impl Frontend for RhaiFrontend {
 	}
 
 	fn formatter(&self) -> Option<Formatter> {
-		Some(crate::rhai_fmt::canonical)
+		Some(format::canonical)
 	}
 }

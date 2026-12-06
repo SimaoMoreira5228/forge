@@ -1,4 +1,4 @@
-use crate::rhai_tokens::{Bracket, Meta, SpannedToken};
+use super::tokens::{Bracket, Meta, SpannedToken};
 
 pub enum Emit<'a> {
 	Tokens { indent: usize, tokens: Vec<usize> },
@@ -149,9 +149,9 @@ fn assign_indents_full(pieces: &[Piece], spanned: &[SpannedToken]) -> (Vec<usize
 			indent = indent.saturating_sub(1);
 		}
 		if indent == curly
-			&& (crate::rhai_spacing::is_binary_op(spanned[first].token)
-				|| crate::rhai_spacing::is_unary_prefix(spanned[first].token)
-				|| crate::rhai_spacing::is_glued(spanned[first].token))
+			&& (super::spacing::is_binary_op(spanned[first].token)
+				|| super::spacing::is_unary_prefix(spanned[first].token)
+				|| super::spacing::is_glued(spanned[first].token))
 		{
 			indent += 1;
 		}
@@ -179,7 +179,7 @@ fn ends_open(piece: &Piece, spanned: &[SpannedToken]) -> bool {
 }
 
 pub fn lay_out<'a>(text: &'a str, spanned: &'a [SpannedToken<'a>]) -> (Vec<Emit<'a>>, std::collections::BTreeSet<usize>) {
-	let meta = crate::rhai_tokens::analyze(spanned);
+	let meta = super::tokens::analyze(spanned);
 	let source: Vec<&str> = text.split('\n').collect();
 	let at = |line: usize| source.get(line.saturating_sub(1)).copied().unwrap_or("");
 	let mut by_line: Vec<Vec<usize>> = Vec::new();
@@ -332,7 +332,7 @@ fn is_confined(
 
 fn pack_pieces(
 	spanned: &[SpannedToken],
-	meta: &[crate::rhai_tokens::Meta],
+	meta: &[super::tokens::Meta],
 	matches: &[Option<usize>],
 	pieces: &mut Vec<Piece>,
 	dropped: &mut std::collections::BTreeSet<usize>,
@@ -389,10 +389,10 @@ fn pack_pieces(
 		if trailing_comma {
 			joined.retain(|i| *i != close - 1);
 		}
-		let flat = crate::rhai_spacing::render_tokens(&joined, spanned, meta, dropped);
+		let flat = super::spacing::render_tokens(&joined, spanned, meta, dropped);
 		let open_indent = token_indents.get(&open).copied().unwrap_or(0);
-		let width = open_indent * crate::rhai_spacing::TAB_WIDTH + flat.len();
-		if width <= crate::rhai_spacing::MAX_WIDTH {
+		let width = open_indent * super::spacing::TAB_WIDTH + flat.len();
+		if width <= super::spacing::MAX_WIDTH {
 			if trailing_comma {
 				dropped.insert(close - 1);
 			}

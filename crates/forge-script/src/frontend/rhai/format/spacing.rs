@@ -176,8 +176,8 @@ pub(crate) fn gap_before(prev: Option<&rhai::Token>, next: &rhai::Token, in_map:
 
 pub(crate) fn render_tokens(
 	tokens: &[usize],
-	spanned: &[crate::rhai_tokens::SpannedToken],
-	meta: &[crate::rhai_tokens::Meta],
+	spanned: &[super::tokens::SpannedToken],
+	meta: &[super::tokens::Meta],
 	dropped: &std::collections::BTreeSet<usize>,
 ) -> String {
 	let mut out = String::new();

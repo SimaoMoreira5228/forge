@@ -1,6 +1,10 @@
+mod layout;
+mod spacing;
+mod tokens;
+
 use forge_diagnostics::ForgeDiagnostic;
 
-use crate::rhai_tokens::{span_tokens, tokenize};
+use tokens::{span_tokens, tokenize};
 
 pub fn canonical(text: &str) -> Result<String, ForgeDiagnostic> {
 	let mut engine = rhai::Engine::new();
@@ -16,16 +20,16 @@ pub fn canonical(text: &str) -> Result<String, ForgeDiagnostic> {
 		}
 	}
 	let spanned = span_tokens(text, &tokens);
-	let meta = crate::rhai_tokens::analyze(&spanned);
-	let (emits, dropped) = crate::rhai_layout::lay_out(text, &spanned);
+	let meta = tokens::analyze(&spanned);
+	let (emits, dropped) = layout::lay_out(text, &spanned);
 	let mut out = String::new();
 	for emit in &emits {
 		match emit {
-			crate::rhai_layout::Emit::Verbatim { text } => {
+			layout::Emit::Verbatim { text } => {
 				out.push_str(text);
 				out.push('\n');
 			}
-			crate::rhai_layout::Emit::Tokens { indent, tokens } => {
+			layout::Emit::Tokens { indent, tokens } => {
 				if tokens.is_empty() {
 					out.push('\n');
 					continue;
@@ -33,7 +37,7 @@ pub fn canonical(text: &str) -> Result<String, ForgeDiagnostic> {
 				for _ in 0..*indent {
 					out.push('\t');
 				}
-				out.push_str(&crate::rhai_spacing::render_tokens(tokens, &spanned, &meta, &dropped));
+				out.push_str(&spacing::render_tokens(tokens, &spanned, &meta, &dropped));
 				out.push('\n');
 			}
 		}
@@ -226,9 +230,9 @@ mod tests {
 			"f(\n\ta,\n\tb,\n);\n",
 		];
 		for text in cases {
-			let before = kinds(&crate::rhai_tokens::tokenize(&engine, text).expect("tokenize fixture"));
+			let before = kinds(&tokens::tokenize(&engine, text).expect("tokenize fixture"));
 			let once = canonical(text).unwrap();
-			let after = kinds(&crate::rhai_tokens::tokenize(&engine, &once).expect("tokenize output"));
+			let after = kinds(&tokens::tokenize(&engine, &once).expect("tokenize output"));
 			assert_eq!(before, after, "token stream changed for {text:?} -> {once:?}");
 			assert_eq!(canonical(&once).unwrap(), once);
 		}

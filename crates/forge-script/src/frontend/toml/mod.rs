@@ -1,8 +1,15 @@
+mod format;
+mod parser;
+#[cfg(test)]
+mod tests;
+
+pub use format::canonical;
+pub use parser::{interpolate, parse_forge_toml};
+
 use forge_diagnostics::ForgeDiagnostic;
 
-use super::{Formatter, Frontend, FrontendContext, PackageOutput};
-use crate::discover::PackageSource;
-use crate::rhai_rt::ScriptOutput;
+use super::{Formatter, Frontend, FrontendContext, FrontendOutput, PackageOutput};
+use crate::discovery::PackageSource;
 
 pub struct TomlFrontend;
 
@@ -21,8 +28,8 @@ impl Frontend for TomlFrontend {
 		source: &PackageSource,
 		text: &str,
 	) -> Result<Vec<PackageOutput>, ForgeDiagnostic> {
-		let targets = crate::parser::parse_forge_toml(text)?;
-		let output = ScriptOutput {
+		let targets = parse_forge_toml(text)?;
+		let output = FrontendOutput {
 			targets,
 			dependencies: Vec::new(),
 			requirements: Vec::new(),
@@ -36,6 +43,6 @@ impl Frontend for TomlFrontend {
 	}
 
 	fn formatter(&self) -> Option<Formatter> {
-		Some(crate::fmt::canonical)
+		Some(canonical)
 	}
 }

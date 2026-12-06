@@ -262,9 +262,7 @@ fn workspace_root_requests_reads_members() {
 			std::fs::read_to_string(read_root.join(path)).map_err(|e| -> Box<EvalAltResult> { e.to_string().into() })
 		},
 	);
-	engine.register_fn("toml_decode", |text: &str| -> Result<Map, Box<EvalAltResult>> {
-		crate::rhai_rt::toml_decode(text).map_err(Into::into)
-	});
+	crate::host::rhai::register_data(&mut engine);
 	let mut scope = rhai::Scope::new();
 	let mut ctx = Map::new();
 	ctx.insert(

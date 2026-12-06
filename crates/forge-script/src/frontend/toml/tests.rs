@@ -1,5 +1,5 @@
-use crate::document::{SourceExpr, TargetKind};
-use crate::parser::parse_forge_toml;
+use super::parse_forge_toml;
+use crate::declaration::{SourceExpr, TargetKind};
 
 const SAMPLE: &str = r#"
 [library.math_utils]

@@ -4,7 +4,9 @@ use std::path::Path;
 use std::rc::Rc;
 
 use forge_diagnostics::{ForgeDiagnostic, codes};
-use forge_script::rhai_rt::{ResolutionContext, ScriptOutput, run_forge_rhai_resolve, unresolved_fetch};
+use forge_script::frontend::FrontendOutput;
+use forge_script::frontend::rhai::run_forge_rhai_resolve;
+use forge_script::host::{ResolutionContext, unresolved_fetch};
 
 use crate::resolution::transport::ResolverTransport;
 
@@ -29,7 +31,7 @@ pub(crate) fn run(
 	targets: &[toml::Table],
 	transport: Option<&ResolverTransport>,
 	root: &str,
-) -> Result<ScriptOutput, ForgeDiagnostic> {
+) -> Result<FrontendOutput, ForgeDiagnostic> {
 	let Some(transport) = transport else {
 		return run_forge_rhai_resolve(
 			script,
@@ -132,7 +134,7 @@ impl Session {
 		Ok(())
 	}
 
-	fn selection_of(&self, root: &str, output: &ScriptOutput) -> Result<Selection, ForgeDiagnostic> {
+	fn selection_of(&self, root: &str, output: &FrontendOutput) -> Result<Selection, ForgeDiagnostic> {
 		forge_core::solve(root, output.requirements.clone(), output.candidates.clone())
 			.map(|resolved| {
 				resolved

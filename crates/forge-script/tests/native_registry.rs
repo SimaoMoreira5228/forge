@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use forge_script::rhai_rt::{ResolutionContext, run_forge_rhai_configured, run_forge_rhai_resolve};
+use forge_script::frontend::rhai::{run_forge_rhai_configured, run_forge_rhai_resolve};
+use forge_script::host::ResolutionContext;
 
 fn rust_cell() -> String {
 	format!(
@@ -28,7 +29,7 @@ fn resolve_ok(
 	platform: &forge_core::Platform,
 	targets: &[toml::Table],
 	resolution: &ResolutionContext,
-) -> forge_script::rhai_rt::ScriptOutput {
+) -> forge_script::frontend::FrontendOutput {
 	run_forge_rhai_resolve(script, Path::new("."), platform, &toml::Table::new(), resolution, targets).unwrap()
 }
 
@@ -43,7 +44,7 @@ fn resolve_err(
 		.to_string()
 }
 
-fn resolved_names(result: &forge_script::rhai_rt::ScriptOutput) -> Vec<String> {
+fn resolved_names(result: &forge_script::frontend::FrontendOutput) -> Vec<String> {
 	let mut names: Vec<String> = result.candidates.iter().map(|candidate| candidate.name.clone()).collect();
 	names.sort();
 	names
@@ -248,7 +249,7 @@ fn native_registry_declares_urls_when_the_engine_supplies_no_bytes() {
 		..Default::default()
 	};
 	let error = resolve_err(script, &platform, &demo, &resolution);
-	assert!(error.contains(forge_script::rhai_rt::UNRESOLVED_FETCH), "{error}");
+	assert!(error.contains(forge_script::host::UNRESOLVED_FETCH), "{error}");
 	assert!(
 		error.contains("Rust registry https://example.invalid/index, crate demo"),
 		"{error}"
@@ -257,7 +258,7 @@ fn native_registry_declares_urls_when_the_engine_supplies_no_bytes() {
 
 	let partial = registry(&[("https://example.invalid/index/config.json", r#"{"dl":"https://cdn.invalid"}"#)]);
 	let error = resolve_err(script, &platform, &demo, &partial);
-	assert!(error.contains(forge_script::rhai_rt::UNRESOLVED_FETCH), "{error}");
+	assert!(error.contains(forge_script::host::UNRESOLVED_FETCH), "{error}");
 	assert_eq!(*partial.requested.borrow(), ["https://example.invalid/index/de/mo/demo"]);
 
 	let offline = ResolutionContext::default();

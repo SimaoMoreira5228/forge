@@ -373,12 +373,7 @@ mod tests {
 		assert!(engine.dependency_lock(false).unwrap().packages.is_empty());
 		assert!(engine.write_dependency_lock(false).is_ok());
 		for result in [engine.prepare().map(|_| ()), engine.sync_dependencies(false).map(|_| ())] {
-			assert!(
-				result
-					.unwrap_err()
-					.to_string()
-					.contains(forge_script::rhai_rt::UNRESOLVED_FETCH)
-			);
+			assert!(result.unwrap_err().to_string().contains(forge_script::host::UNRESOLVED_FETCH));
 		}
 		std::fs::write(&script, r#"if resolving_dependencies { fetch("file:///metadata"); }"#).unwrap();
 		assert!(engine.prepare().is_ok());

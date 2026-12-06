@@ -5,7 +5,7 @@ use forge_core::graph::component::{Component, ComponentKind, LinkType};
 use forge_core::label::Label;
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
-use crate::document::{SourceExpr, TargetDecl};
+use crate::declaration::{SourceExpr, TargetDecl};
 use crate::glob;
 
 pub fn register_package(
@@ -135,10 +135,10 @@ fn unknown_dep(dep: &str, graph: &BuildGraph) -> ForgeDiagnostic {
 
 fn component_kind(decl: &TargetDecl) -> ComponentKind {
 	match decl.kind {
-		crate::document::TargetKind::Library => ComponentKind::Library { link: LinkType::Static },
-		crate::document::TargetKind::Binary => ComponentKind::Binary,
-		crate::document::TargetKind::Test => ComponentKind::Test,
-		crate::document::TargetKind::Rule => ComponentKind::Generic {
+		crate::declaration::TargetKind::Library => ComponentKind::Library { link: LinkType::Static },
+		crate::declaration::TargetKind::Binary => ComponentKind::Binary,
+		crate::declaration::TargetKind::Test => ComponentKind::Test,
+		crate::declaration::TargetKind::Rule => ComponentKind::Generic {
 			command: decl.command.clone().unwrap_or_default(),
 		},
 	}
@@ -191,7 +191,7 @@ pub fn collect_generated_dirs(
 	platform: &forge_core::Platform,
 ) -> Vec<DynamicDir> {
 	let mut dirs = Vec::new();
-	let resolution = crate::rhai_rt::ResolutionContext::default();
+	let resolution = crate::host::ResolutionContext::default();
 	let context = crate::frontend::FrontendContext {
 		workspace,
 		platform,
@@ -207,7 +207,7 @@ pub fn collect_generated_dirs(
 		let outputs = frontend.load(&context, pkg, &text).unwrap_or_default();
 		let decls = outputs.into_iter().flat_map(|loaded| loaded.output.targets);
 		for decl in decls {
-			if decl.kind == crate::document::TargetKind::Rule
+			if decl.kind == crate::declaration::TargetKind::Rule
 				&& let Some(dir) = decl.output_dir
 			{
 				dirs.push(DynamicDir {
@@ -242,7 +242,7 @@ fn wire_generated_sources(graph: &mut BuildGraph, generated: &[DynamicDir]) {
 
 use std::collections::BTreeMap;
 
-use crate::discover::PackageSource;
+use crate::discovery::PackageSource;
 
 pub type DeclMap = BTreeMap<String, TargetDecl>;
 
@@ -271,7 +271,7 @@ pub fn load_workspace(
 		declared_platforms,
 		bootstrap,
 		cell_configs,
-		&crate::rhai_rt::ResolutionContext::default(),
+		&crate::host::ResolutionContext::default(),
 	)
 }
 
@@ -282,7 +282,7 @@ pub fn load_workspace_resolving(
 	declared_platforms: &std::collections::BTreeMap<String, forge_core::Platform>,
 	bootstrap: &[(String, String)],
 	cell_configs: &BTreeMap<String, toml::Table>,
-	resolution: &crate::rhai_rt::ResolutionContext,
+	resolution: &crate::host::ResolutionContext,
 ) -> LoadedWorkspace {
 	let mut graph = BuildGraph::new();
 	let mut files: Vec<(String, Vec<TargetDecl>)> = Vec::new();
@@ -296,7 +296,7 @@ pub fn load_workspace_resolving(
 
 	for (cell, script) in bootstrap {
 		let config = cell_configs.get(cell).unwrap_or(&empty_config);
-		match crate::rhai_rt::run_forge_rhai_resolving(script, workspace, platform, config, resolution) {
+		match crate::frontend::rhai::run_forge_rhai_resolving(script, workspace, platform, config, resolution) {
 			Ok(output) => {
 				if let Some(claim) = output.imported_lock {
 					if let Some(existing) = &imported_lock {
@@ -378,7 +378,7 @@ pub fn load_workspace_resolving(
 		.iter()
 		.flat_map(|(package, decls)| {
 			decls.iter().filter_map(move |decl| {
-				if decl.kind != crate::document::TargetKind::Rule {
+				if decl.kind != crate::declaration::TargetKind::Rule {
 					return None;
 				}
 				decl.output_dir.as_ref().map(|dir| DynamicDir {
@@ -460,7 +460,7 @@ mod tests {
 
 	fn graph_for(dir: &Path, active: &forge_core::Platform) -> BuildGraph {
 		let config = crate::workspace::WorkspaceConfig::load(dir).unwrap();
-		let packages = crate::discover::discover_packages(dir, &config.discovery).unwrap();
+		let packages = crate::discovery::discover_packages(dir, &config.discovery).unwrap();
 		let ws = load_workspace(dir, &packages, active, &BTreeMap::new(), &[], &config.cell);
 		ws.graph
 	}
@@ -482,7 +482,7 @@ mod tests {
 			file,
 			frontend: "rhai",
 		}];
-		let context = crate::rhai_rt::ResolutionContext {
+		let context = crate::host::ResolutionContext {
 			resolving: true,
 			bytes: BTreeMap::from([
 				("bootstrap".to_string(), "bootstrap".to_string()),
@@ -544,7 +544,7 @@ mod tests {
 		let dir = fixture("bootstrap-only");
 		std::fs::remove_file(dir.join("FORGE.toml")).unwrap();
 		let config = crate::workspace::WorkspaceConfig::load(&dir).unwrap();
-		let packages = crate::discover::discover_packages(&dir, &config.discovery).unwrap();
+		let packages = crate::discovery::discover_packages(&dir, &config.discovery).unwrap();
 		assert!(packages.is_empty());
 		let scripts = vec![("demo".into(), r#"binary("boot", #{});"#.into())];
 		let ws = load_workspace(
@@ -567,7 +567,7 @@ mod tests {
 		);
 		assert!(ws.diagnostics.iter().any(|d| d.to_string().contains("no targets registered")));
 		std::fs::write(dir.join("FORGE.rhai"), "").unwrap();
-		let packages = crate::discover::discover_packages(&dir, &config.discovery).unwrap();
+		let packages = crate::discovery::discover_packages(&dir, &config.discovery).unwrap();
 		let ws = load_workspace(
 			&dir,
 			&packages,
