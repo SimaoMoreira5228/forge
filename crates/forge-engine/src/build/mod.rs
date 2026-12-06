@@ -15,7 +15,7 @@ use forge_core::{ActionSpec, ComponentKind};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use forge_script::discover_packages;
 use forge_script::host::ResolutionContext;
-use forge_script::register::{LoadedWorkspace, load_workspace_resolving};
+use forge_script::loader::{LoadedWorkspace, load_workspace_resolving};
 
 use crate::build::planner::{ActionDag, PlanContext};
 use crate::build::schedule::execute_dag;
@@ -106,7 +106,7 @@ impl Engine {
 	) -> Result<Prepared, ForgeDiagnostic> {
 		let packages = discover_packages(&self.workspace, &config.discovery)?;
 		let platform = config.resolve_target()?;
-		let cells = crate::std_cells::StdCells::load(&self.workspace, &config.std_patches)?;
+		let cells = forge_script::cells::standard::StdCells::load(&self.workspace, &config.std_patches)?;
 		let resolution = ResolutionContext {
 			resolving: transport.is_some(),
 			..Default::default()
@@ -196,7 +196,7 @@ impl Engine {
 		if let Some(progress) = &mut progress {
 			progress.phase("Loading standard cells...");
 		}
-		let cells = crate::std_cells::StdCells::load(&self.workspace, &prepared.config.std_patches)?;
+		let cells = forge_script::cells::standard::StdCells::load(&self.workspace, &prepared.config.std_patches)?;
 		if let Some(progress) = &mut progress {
 			progress.phase("Fetching locked dependencies...");
 		}

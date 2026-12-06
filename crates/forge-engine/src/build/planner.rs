@@ -12,9 +12,9 @@ use forge_script::cells::{
 };
 use trace::{Observation, PlanTrace, digest_list, digest_text};
 
-use crate::std_cells::StdCells;
 use crate::store::hasher;
 use crate::toolchain::ResolvedToolchain;
+use forge_script::cells::standard::StdCells;
 
 #[derive(Debug, Default)]
 pub struct ActionDag {

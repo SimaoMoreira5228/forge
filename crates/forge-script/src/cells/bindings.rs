@@ -5,231 +5,9 @@ use std::rc::Rc;
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use rhai::{Dynamic, EvalAltResult, Map};
 
-#[derive(Debug, Clone)]
-pub struct ActionDecl {
-	pub name: String,
-	pub configuration: forge_core::ConfigTransition,
-	pub command: String,
-	pub args: Vec<String>,
-	pub inputs: Vec<PathBufArg>,
-	pub execution_deps: Vec<PathBufArg>,
-	pub staged_inputs: Vec<PathBufArg>,
-	pub depfile: Option<String>,
-	pub outputs: Vec<(PathBufArg, bool)>,
-	pub artifact: Option<String>,
-	pub workdir: Option<String>,
-	pub stdout: Option<String>,
-	pub is_test: bool,
-	pub compile_command: Option<String>,
-	pub environment_files: Vec<(String, String, Option<String>, Vec<String>)>,
-	pub argument_files: Vec<(String, String, String, Option<String>)>,
-	pub env: BTreeMap<String, String>,
-	pub toolchain_id: Option<String>,
-	pub writes: BTreeMap<String, String>,
-}
+use super::*;
 
-type PathBufArg = String;
-
-#[derive(Debug, Clone, Default)]
-pub struct ComponentView {
-	pub session: CellSession,
-	pub label: String,
-	pub name: String,
-	pub kind: String,
-	pub compiler: String,
-	pub srcs: Vec<String>,
-	pub hdrs: Vec<String>,
-	pub includes: Vec<String>,
-	pub defines: Vec<String>,
-	pub flags: Vec<String>,
-	pub standard: Option<String>,
-	pub system_libs: Vec<String>,
-	pub run_args: Vec<String>,
-	pub data: Vec<String>,
-	pub env: BTreeMap<String, String>,
-	pub dep_archives: Vec<String>,
-	pub dep_artifacts: Vec<(String, String)>,
-	pub linker: String,
-	pub link_flags: Vec<String>,
-	pub metadata: toml::Table,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct CellSession {
-	pub fetched_sources: Vec<FetchedSource>,
-	pub workspace: String,
-	pub platform_os: String,
-	pub platform_arch: String,
-	pub platform_abi: String,
-	pub profile: ProfileView,
-	pub cell_config: toml::Table,
-	pub targets: Vec<toml::Table>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct FetchedSource {
-	pub name: String,
-	pub version: String,
-	pub root: String,
-	pub dependencies: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ProfileView {
-	pub name: String,
-	pub opt_level: String,
-	pub debug: String,
-	pub lto: String,
-	pub strip: String,
-	pub coverage: bool,
-	pub defines: Vec<String>,
-	pub sanitizers: Vec<String>,
-	pub options: toml::Table,
-	pub build: Option<Box<ProfileView>>,
-}
-
-impl From<&forge_core::Profile> for ProfileView {
-	fn from(profile: &forge_core::Profile) -> Self {
-		Self {
-			name: profile.name.clone(),
-			opt_level: profile.opt_level.as_str().into(),
-			debug: profile.debug.as_str().into(),
-			lto: profile.lto.as_str().into(),
-			strip: profile.strip.as_str().into(),
-			coverage: profile.coverage,
-			defines: profile.defines.clone(),
-			sanitizers: profile.sanitizers.clone(),
-			options: profile.options.clone(),
-			build: profile.build.as_deref().map(|build| Box::new(ProfileView::from(build))),
-		}
-	}
-}
-
-type ArtifactPath = Box<dyn Fn(&str, &str) -> Result<String, String>>;
-type FileReader = Box<dyn Fn(&str) -> Result<String, String>>;
-type Globber = Box<dyn Fn(&str) -> Result<Vec<String>, String>>;
-type ToolchainGlob = Box<dyn Fn(&str, &str) -> Result<Vec<String>, String>>;
-type ToolchainReader = Box<dyn Fn(&str, &str) -> Result<String, String>>;
-
-const CLAIMED_SECTION: &str = "forge-claimed";
-
-pub struct WorkspaceHooks {
-	pub read_file: FileReader,
-	pub glob: Globber,
-}
-
-pub struct CellHooks {
-	pub workspace: WorkspaceHooks,
-	pub artifact_path: ArtifactPath,
-	pub lib_path: Box<dyn Fn(&str) -> String>,
-	pub bin: Box<dyn Fn(&str) -> String>,
-	pub tool_bin: Box<dyn Fn(&str) -> String>,
-	pub toolchain_dir: Box<dyn Fn(&str) -> String>,
-	pub toolchain_glob: ToolchainGlob,
-	pub toolchain_read: ToolchainReader,
-	pub tool_id: Box<dyn Fn() -> String>,
-}
-
-#[derive(Clone, Default)]
-pub struct CellPlan {
-	value: Rc<RefCell<Dynamic>>,
-}
-
-impl CellPlan {
-	pub fn new(value: Dynamic) -> Self {
-		Self {
-			value: Rc::new(RefCell::new(value)),
-		}
-	}
-
-	pub fn section(&self, name: &str) -> Dynamic {
-		let value = self.value.borrow();
-		match value.as_map_ref() {
-			Ok(plan) => entry(&plan, name),
-			Err(_) => Dynamic::UNIT,
-		}
-	}
-
-	pub fn entry(&self, section: &str, key: &str) -> Dynamic {
-		let value = self.value.borrow();
-		let Ok(plan) = value.as_map_ref() else {
-			return Dynamic::UNIT;
-		};
-		let Some(section) = plan.get(section) else {
-			return Dynamic::UNIT;
-		};
-		let Ok(entries) = section.as_map_ref() else {
-			return Dynamic::UNIT;
-		};
-		entries.get(key).cloned().unwrap_or(Dynamic::UNIT)
-	}
-
-	pub fn claim(&self, responsibility: &str) -> bool {
-		let mut value = self.value.borrow_mut();
-		let claimed = value.as_map_mut().map_err(|_| "cell plan is not a map").map(|mut plan| {
-			let mut claimed = match plan.get(CLAIMED_SECTION) {
-				Some(list) => list.clone().try_cast::<rhai::Array>().unwrap_or_default(),
-				None => rhai::Array::new(),
-			};
-			let already = claimed
-				.iter()
-				.any(|name| name.is_string() && name.clone_cast::<String>() == responsibility);
-			if !already {
-				claimed.push(Dynamic::from(responsibility.to_string()));
-				plan.insert(CLAIMED_SECTION.into(), Dynamic::from(claimed));
-			}
-			!already
-		});
-		claimed.unwrap_or(false)
-	}
-}
-
-fn entry(map: &Map, key: &str) -> Dynamic {
-	map.get(key).cloned().unwrap_or(Dynamic::UNIT)
-}
-
-pub fn plan(script: &str, session: &CellSession, hooks: WorkspaceHooks) -> Result<CellPlan, ForgeDiagnostic> {
-	let mut engine = new_engine();
-	register_workspace(&mut engine, hooks);
-	register_memo(&mut engine);
-	register_graph_ops(&mut engine);
-	let ast = cell_script(&mut engine, script)?;
-	let mut scope = rhai::Scope::new();
-	let value = engine
-		.call_fn::<Dynamic>(&mut scope, &ast, "plan", (context_map(session, None),))
-		.map_err(|e| ForgeDiagnostic::error(codes::script::PARSE_ERROR, format!("cell plan failed: {e}")))?;
-	Ok(CellPlan::new(value))
-}
-
-pub fn lower(
-	script: &str,
-	plan: &CellPlan,
-	component: &ComponentView,
-	hooks: CellHooks,
-) -> Result<Vec<ActionDecl>, ForgeDiagnostic> {
-	let actions: std::rc::Rc<std::cell::RefCell<Vec<ActionDecl>>> = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-	let mut engine = new_engine();
-	register_emitters(&mut engine, &actions);
-	register_plan_ops(&mut engine);
-	register_component(&mut engine, hooks);
-	register_memo(&mut engine);
-	register_graph_ops(&mut engine);
-
-	let ast = cell_script(&mut engine, script)?;
-	let mut scope = rhai::Scope::new();
-	engine
-		.call_fn::<()>(
-			&mut scope,
-			&ast,
-			"build",
-			(context_map(&component.session, Some(component)), Dynamic::from(plan.clone())),
-		)
-		.map_err(|e| ForgeDiagnostic::error(codes::script::PARSE_ERROR, format!("cell failed: {e}")))?;
-
-	Ok(std::mem::take(&mut *actions.borrow_mut()))
-}
-
-fn new_engine() -> rhai::Engine {
+pub(super) fn new_engine() -> rhai::Engine {
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	engine.set_max_call_levels(128);
@@ -241,7 +19,7 @@ thread_local! {
 		std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn cell_script(engine: &mut rhai::Engine, script: &str) -> Result<rhai::AST, ForgeDiagnostic> {
+pub(super) fn cell_script(engine: &mut rhai::Engine, script: &str) -> Result<rhai::AST, ForgeDiagnostic> {
 	if let Some(ast) = COMPILED_CELLS.with(|cache| cache.borrow().get(script).cloned()) {
 		return Ok(ast);
 	}
@@ -254,7 +32,7 @@ fn cell_script(engine: &mut rhai::Engine, script: &str) -> Result<rhai::AST, For
 	Ok(ast)
 }
 
-fn register_emitters(engine: &mut rhai::Engine, actions: &std::rc::Rc<std::cell::RefCell<Vec<ActionDecl>>>) {
+pub(super) fn register_emitters(engine: &mut rhai::Engine, actions: &std::rc::Rc<std::cell::RefCell<Vec<ActionDecl>>>) {
 	let sink = std::rc::Rc::clone(actions);
 	engine.register_fn("action", move |ctx: &mut Map, spec: Map| -> Result<(), Box<EvalAltResult>> {
 		let _ = ctx;
@@ -264,13 +42,13 @@ fn register_emitters(engine: &mut rhai::Engine, actions: &std::rc::Rc<std::cell:
 	});
 }
 
-fn register_workspace(engine: &mut rhai::Engine, hooks: WorkspaceHooks) {
+pub(super) fn register_workspace(engine: &mut rhai::Engine, hooks: WorkspaceHooks) {
 	let WorkspaceHooks { read_file, glob } = hooks;
 	crate::host::rhai::register_workspace_files(engine, read_file, glob, crate::host::rhai::CallStyle::Method);
 	crate::host::rhai::register_data(engine);
 }
 
-fn register_plan_ops(engine: &mut rhai::Engine) {
+pub(super) fn register_plan_ops(engine: &mut rhai::Engine) {
 	engine.register_type_with_name::<CellPlan>("CellPlan");
 	engine.register_fn("get", |plan: &mut CellPlan, section: &str| plan.section(section));
 	engine.register_fn("get", |plan: &mut CellPlan, section: &str, key: &str| {
@@ -279,7 +57,7 @@ fn register_plan_ops(engine: &mut rhai::Engine) {
 	engine.register_fn("once", |plan: &mut CellPlan, responsibility: &str| plan.claim(responsibility));
 }
 
-fn register_memo(engine: &mut rhai::Engine) {
+pub(super) fn register_memo(engine: &mut rhai::Engine) {
 	let memo: Rc<RefCell<BTreeMap<String, Dynamic>>> = Rc::new(RefCell::new(BTreeMap::new()));
 	let reads = Rc::clone(&memo);
 	engine.register_fn("memo_get", move |key: &str| -> Dynamic {
@@ -294,7 +72,7 @@ fn register_memo(engine: &mut rhai::Engine) {
 	});
 }
 
-fn register_component(engine: &mut rhai::Engine, hooks: CellHooks) {
+pub(super) fn register_component(engine: &mut rhai::Engine, hooks: CellHooks) {
 	let CellHooks {
 		workspace,
 		artifact_path,
@@ -345,32 +123,32 @@ fn register_component(engine: &mut rhai::Engine, hooks: CellHooks) {
 	);
 }
 
-fn register_graph_ops(engine: &mut rhai::Engine) {
-	use crate::dep_graph;
+pub(super) fn register_graph_ops(engine: &mut rhai::Engine) {
+	use crate::cells::graph;
 
 	engine.register_fn("graph_roots", |adjacency: &mut Map| -> rhai::Array {
-		dep_graph::keys_to_rhai(dep_graph::roots(&dep_graph::adjacency_from_rhai(adjacency)))
+		graph::keys_to_rhai(graph::roots(&graph::adjacency_from_rhai(adjacency)))
 	});
 	engine.register_fn("graph_reachable", |adjacency: &mut Map, roots: rhai::Array| -> rhai::Array {
 		let roots: Vec<String> = roots.into_iter().filter_map(|root| root.into_string().ok()).collect();
-		dep_graph::keys_to_rhai(dep_graph::reachable(&dep_graph::adjacency_from_rhai(adjacency), &roots))
+		graph::keys_to_rhai(graph::reachable(&graph::adjacency_from_rhai(adjacency), &roots))
 	});
 	engine.register_fn("graph_transitive", |adjacency: &mut Map, key: &str| -> rhai::Array {
-		dep_graph::keys_to_rhai(dep_graph::transitive(&dep_graph::adjacency_from_rhai(adjacency), key))
+		graph::keys_to_rhai(graph::transitive(&graph::adjacency_from_rhai(adjacency), key))
 	});
 	engine.register_fn("graph_reverse", |adjacency: &mut Map| -> Map {
 		let mut out = Map::new();
-		for (key, list) in dep_graph::reverse(&dep_graph::adjacency_from_rhai(adjacency)) {
-			out.insert(key.into(), Dynamic::from(dep_graph::keys_to_rhai(list)));
+		for (key, list) in graph::reverse(&graph::adjacency_from_rhai(adjacency)) {
+			out.insert(key.into(), Dynamic::from(graph::keys_to_rhai(list)));
 		}
 		out
 	});
 	engine.register_fn("graph_topo", |adjacency: &mut Map| -> rhai::Array {
-		dep_graph::keys_to_rhai(dep_graph::toposort(&dep_graph::adjacency_from_rhai(adjacency)))
+		graph::keys_to_rhai(graph::toposort(&graph::adjacency_from_rhai(adjacency)))
 	});
 }
 
-fn context_map(session: &CellSession, component: Option<&ComponentView>) -> Map {
+pub(super) fn context_map(session: &CellSession, component: Option<&ComponentView>) -> Map {
 	let mut ctx = Map::new();
 	insert_str(&mut ctx, "workspace", &session.workspace);
 	insert_str(&mut ctx, "platform_os", &session.platform_os);
@@ -440,7 +218,7 @@ fn context_map(session: &CellSession, component: Option<&ComponentView>) -> Map 
 	ctx
 }
 
-fn profile_to_map(profile: &ProfileView) -> Map {
+pub(super) fn profile_to_map(profile: &ProfileView) -> Map {
 	let mut m = Map::new();
 	insert_str(&mut m, "name", &profile.name);
 	insert_str(&mut m, "opt_level", &profile.opt_level);
@@ -461,16 +239,16 @@ fn profile_to_map(profile: &ProfileView) -> Map {
 	m
 }
 
-fn insert_str(map: &mut Map, key: &str, value: &str) {
+pub(super) fn insert_str(map: &mut Map, key: &str, value: &str) {
 	map.insert(key.into(), Dynamic::from(value.to_string()));
 }
 
-fn insert_list(map: &mut Map, key: &str, values: &[String]) {
+pub(super) fn insert_list(map: &mut Map, key: &str, values: &[String]) {
 	let list: rhai::Array = values.iter().map(|v| Dynamic::from(v.clone())).collect();
 	map.insert(key.into(), Dynamic::from(list));
 }
 
-fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
+pub(super) fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 	let string_field = |key: &str| -> Result<String, Box<EvalAltResult>> {
 		match spec.get(key) {
 			Some(v) if v.is_string() => Ok(v.clone().into_string().expect("checked string")),
@@ -641,8 +419,3 @@ fn parse_action(spec: Map) -> Result<ActionDecl, Box<EvalAltResult>> {
 		writes,
 	})
 }
-
-#[cfg(test)]
-mod rust_prelude;
-#[cfg(test)]
-mod tests;

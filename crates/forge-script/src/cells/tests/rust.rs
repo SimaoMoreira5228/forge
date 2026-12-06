@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn rust_cell_owns_target_predicates() {
-	let cell = crate::std_cells::cell_script("rust").unwrap();
+	let cell = crate::cells::standard::cell_script("rust").unwrap();
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	register_memo(&mut engine);
@@ -38,7 +38,7 @@ if active_build_names(ctx, build_manifest) != ["pkg_config"] { throw "build depe
 
 #[test]
 fn rust_profile_args_translate_optimization_settings() {
-	let cell = crate::std_cells::cell_script("rust").unwrap();
+	let cell = crate::cells::standard::cell_script("rust").unwrap();
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	register_memo(&mut engine);
@@ -66,7 +66,7 @@ if option_args != expected { throw `wrong option args: ${option_args}`; }
 
 #[test]
 fn rust_cell_resolves_build_and_linked_dependencies() {
-	let cell = crate::std_cells::cell_script("rust").unwrap();
+	let cell = crate::cells::standard::cell_script("rust").unwrap();
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	engine.set_max_call_levels(128);
@@ -122,7 +122,7 @@ if linked[0].dir != "forge-out/build/debug/aws-lc-sys-0.45.0" { throw `wrong dir
 
 #[test]
 fn rust_cell_builds_dependencies_for_host_and_target() {
-	let cell = crate::std_cells::cell_script("rust").unwrap();
+	let cell = crate::cells::standard::cell_script("rust").unwrap();
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	engine.set_max_call_levels(128);
@@ -204,7 +204,7 @@ if unit_crate_name(#{ manifest: #{}, src: #{ name: "rustls-webpki", version: "0.
 
 #[test]
 fn feature_propagation_from_root() {
-	let cell = crate::std_cells::cell_script("rust").expect("rust cell is embedded");
+	let cell = crate::cells::standard::cell_script("rust").expect("rust cell is embedded");
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	let ctx = Map::new();
@@ -239,7 +239,7 @@ fn workspace_root_requests_reads_members() {
 		.parent()
 		.unwrap()
 		.to_path_buf();
-	let cell = crate::std_cells::cell_script("rust").expect("rust cell is embedded");
+	let cell = crate::cells::standard::cell_script("rust").expect("rust cell is embedded");
 	let mut engine = rhai::Engine::new();
 	engine.set_max_expr_depths(128, 128);
 	register_memo(&mut engine);

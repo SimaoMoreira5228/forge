@@ -27,7 +27,7 @@ impl Engine {
 		let profile = prepared.config.resolve_profile(profile_name)?;
 		let platform = prepared.config.resolve_target()?;
 		let toolchains = crate::toolchain::ToolchainStore::load(&self.workspace, prepared.config.clone())?.resolve_all()?;
-		let cells = crate::std_cells::StdCells::load(&self.workspace, &prepared.config.std_patches)?;
+		let cells = forge_script::cells::standard::StdCells::load(&self.workspace, &prepared.config.std_patches)?;
 		let fetched_sources = self.fetch_sources(&prepared, false)?;
 
 		let ctx = PlanContext {

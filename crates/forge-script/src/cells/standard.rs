@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
-const MANIFEST_TOML: &str = include_str!("../../../prelude/std/manifest.toml");
+const MANIFEST_TOML: &str = include_str!("../../../../prelude/std/manifest.toml");
 
 include!(concat!(env!("OUT_DIR"), "/embedded_cells.rs"));
 

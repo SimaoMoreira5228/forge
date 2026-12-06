@@ -32,7 +32,7 @@ fn session() -> CellSession {
 
 #[test]
 fn go_cell_compiles_and_links_a_binary_without_imports() {
-	let script = crate::std_cells::cell_script("go").expect("go cell is embedded");
+	let script = crate::cells::standard::cell_script("go").expect("go cell is embedded");
 	let mut view = component();
 	view.label = "//:app".into();
 	view.name = "app".into();
@@ -82,7 +82,7 @@ fn go_cell_compiles_and_links_a_binary_without_imports() {
 
 #[test]
 fn go_cell_builds_stdlib_closure_with_importcfgs() {
-	let script = crate::std_cells::cell_script("go").expect("go cell is embedded");
+	let script = crate::cells::standard::cell_script("go").expect("go cell is embedded");
 	let mut view = component();
 	view.label = "//:greet".into();
 	view.name = "greet".into();
@@ -140,7 +140,7 @@ fn go_cell_builds_stdlib_closure_with_importcfgs() {
 
 #[test]
 fn go_cell_builds_external_test_with_generated_main() {
-	let script = crate::std_cells::cell_script("go").expect("go cell is embedded");
+	let script = crate::cells::standard::cell_script("go").expect("go cell is embedded");
 	let mut view = component();
 	view.label = "//:greet_test".into();
 	view.name = "greet_test".into();
@@ -516,7 +516,7 @@ fn c_cell_owns_coverage_directory_and_suffixes() {
 			Ok(format!("forge-out/{category}/a.o/stem"))
 		});
 		let prefix = if coverage { "profile" } else { "obj" };
-		let script = crate::std_cells::cell_script("c").unwrap();
+		let script = crate::cells::standard::cell_script("c").unwrap();
 		let actions = lower(script, &plan_of(script), &view, hooks).unwrap();
 		let mut outputs = vec![
 			format!("forge-out/{prefix}/a.o/stem.o"),
@@ -552,7 +552,7 @@ fn c_cell_scopes_module_and_coverage_outputs_by_profile() {
 	let profile = view.session.profile.name.clone();
 	let name = view.name.clone();
 	hooks.artifact_path = Box::new(move |source, category| Ok(format!("forge-out/{category}/{profile}/{name}_{source}")));
-	let script = crate::std_cells::cell_script("c").unwrap();
+	let script = crate::cells::standard::cell_script("c").unwrap();
 	let actions = lower(script, &plan_of(script), &view, hooks).unwrap();
 	let precompile = actions
 		.iter()
@@ -577,7 +577,7 @@ fn c_cell_picks_lto_aware_archiver() {
 		view.kind = "library".into();
 		view.compiler = compiler.into();
 		view.session.profile.lto = "fat".into();
-		let script = crate::std_cells::cell_script("c").unwrap();
+		let script = crate::cells::standard::cell_script("c").unwrap();
 		let actions = lower(script, &plan_of(script), &view, hooks()).unwrap();
 		let archive = actions.iter().find(|action| action.name.starts_with("archive ")).unwrap();
 		assert_eq!(archive.command, expected, "{compiler}");
@@ -585,7 +585,7 @@ fn c_cell_picks_lto_aware_archiver() {
 	let mut view = component();
 	view.kind = "library".into();
 	view.compiler = "gcc".into();
-	let script = crate::std_cells::cell_script("c").unwrap();
+	let script = crate::cells::standard::cell_script("c").unwrap();
 	let actions = lower(script, &plan_of(script), &view, hooks()).unwrap();
 	let archive = actions.iter().find(|action| action.name.starts_with("archive ")).unwrap();
 	assert_eq!(archive.command, "/tools/bin/ar");
@@ -628,7 +628,7 @@ fn embedded_cells_choose_library_names_without_rewriting_directories() {
 	for (language, source, filename) in [("c", "lib/math.c", "libmath.a"), ("rust", "lib/math.rs", "libmath.rlib")] {
 		let mut view = component();
 		view.srcs = vec![source.into()];
-		let script = crate::std_cells::cell_script(language).unwrap();
+		let script = crate::cells::standard::cell_script(language).unwrap();
 		let actions = lower(script, &plan_of(script), &view, hooks()).unwrap();
 		assert_eq!(
 			actions.last().unwrap().outputs,
