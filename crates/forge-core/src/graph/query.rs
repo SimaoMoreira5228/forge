@@ -14,6 +14,9 @@ pub enum Expr {
 	Rdeps(Box<Expr>),
 	Tests(Box<Expr>),
 	Affected { file: String },
+	Project(String),
+	ProjectDeps(String),
+	ProjectRdeps(String),
 	SomePath { from: Box<Expr>, to: Box<Expr> },
 	AllPaths { from: Box<Expr>, to: Box<Expr> },
 	Union(Box<Expr>, Box<Expr>),
@@ -172,9 +175,8 @@ impl TokenStream {
 				Ok(inner)
 			}
 			Some(Token::Word(word)) => match word.as_str() {
-				"kind" | "filter" | "deps" | "rdeps" | "tests" | "somepath" | "allpaths" | "affected" => {
-					self.parse_function(&word)
-				}
+				"kind" | "filter" | "deps" | "rdeps" | "tests" | "somepath" | "allpaths" | "affected" | "project"
+				| "project_deps" | "project_rdeps" => self.parse_function(&word),
 				_ => Ok(Expr::Pattern(word)),
 			},
 			Some(Token::Quoted(quoted)) => Ok(Expr::Pattern(quoted)),
@@ -238,6 +240,18 @@ impl TokenStream {
 					other => return Err(argument_error(name, "a file path", &other)),
 				};
 				Ok(Expr::Affected { file })
+			}
+			"project" | "project_deps" | "project_rdeps" => {
+				let project = match first {
+					Expr::Pattern(project) => project,
+					other => return Err(argument_error(name, "a project name", &other)),
+				};
+				expect_close(self)?;
+				Ok(match name {
+					"project" => Expr::Project(project),
+					"project_deps" => Expr::ProjectDeps(project),
+					_ => Expr::ProjectRdeps(project),
+				})
 			}
 			_ => {
 				expect_close(self)?;
@@ -330,13 +344,26 @@ pub fn evaluate(graph: &BuildGraph, expr: &Expr) -> Result<BTreeSet<ComponentId>
 				.filter(|test| graph.transitive_dependencies(*test).iter().any(|dep| subjects.contains(dep)))
 				.collect())
 		}
-		Expr::Affected { file } => {
-			let mut out = BTreeSet::new();
-			for id in graph.components_containing_source(file) {
-				out.insert(id);
-				out.extend(graph.transitive_dependents(id));
-			}
-			Ok(out)
+		Expr::Affected { file } => Ok(super::affected::affected_targets(graph, std::slice::from_ref(file))),
+		Expr::Project(project) => {
+			let project = normalize_project(project);
+			Ok(graph.components_in_project(&project).into_iter().collect())
+		}
+		Expr::ProjectDeps(project) => {
+			let project = normalize_project(project);
+			let projects = super::project::ProjectGraph::from_build_graph(graph).transitive_dependencies([project]);
+			Ok(projects
+				.iter()
+				.flat_map(|project| graph.components_in_project(project))
+				.collect())
+		}
+		Expr::ProjectRdeps(project) => {
+			let project = normalize_project(project);
+			let projects = super::project::ProjectGraph::from_build_graph(graph).affected([project]);
+			Ok(projects
+				.iter()
+				.flat_map(|project| graph.components_in_project(project))
+				.collect())
 		}
 		Expr::SomePath { from, to } => {
 			let sources = evaluate(graph, from)?;
@@ -437,6 +464,13 @@ fn matches_kind(actual: ComponentKind, wanted: &str) -> bool {
 	}
 }
 
+fn normalize_project(project: &str) -> String {
+	if project == "//" {
+		return project.to_string();
+	}
+	project.trim_start_matches("//").trim_end_matches('/').to_string()
+}
+
 fn label_matches(label: String, pattern: &str, cache: &mut Option<(String, regex::Regex)>) -> bool {
 	if cache.as_ref().is_none_or(|(source, _)| source != pattern) {
 		let compiled = regex::Regex::new(pattern).unwrap_or_else(|_| regex::Regex::new(r"$^").expect("never"));
@@ -487,6 +521,26 @@ mod tests {
 			headers: vec![],
 			configuration: Default::default(),
 		}
+	}
+
+	#[test]
+	fn project_queries_follow_the_project_graph() {
+		let graph = graph_fixture();
+
+		let ids = evaluate(&graph, &parse("project(//lib)").unwrap()).unwrap();
+		assert_eq!(labels(&graph, &ids), vec!["//lib:base", "//lib:math"]);
+
+		let ids = evaluate(&graph, &parse("project_deps(//app)").unwrap()).unwrap();
+		assert_eq!(
+			labels(&graph, &ids),
+			vec!["//app:demo", "//app:test", "//lib:base", "//lib:math"]
+		);
+
+		let ids = evaluate(&graph, &parse("project_rdeps(//lib)").unwrap()).unwrap();
+		assert_eq!(
+			labels(&graph, &ids),
+			vec!["//app:demo", "//app:test", "//lib:base", "//lib:math"]
+		);
 	}
 
 	fn labels(graph: &BuildGraph, ids: &BTreeSet<ComponentId>) -> Vec<String> {

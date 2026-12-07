@@ -54,13 +54,56 @@ fn path_subrepos_are_namespaced_built_and_report_affected_targets() {
 
 	let (ok, log) = run_forge(&dir, &["projects"]);
 	assert!(ok, "{log}");
-	assert!(log.contains("//: @codec"), "{log}");
+	assert!(log.contains("// (workspace): @codec"), "{log}");
 	assert!(log.contains("@codec\n"), "{log}");
 
 	let (ok, log) = run_forge(&dir, &["affected", "--files", "vendor/codec/lib/codec.c"]);
 	assert!(ok, "{log}");
 	assert!(log.contains("//:app"), "{log}");
 	assert!(log.contains("@codec//lib:codec"), "{log}");
+
+	std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn affected_uses_git_diff_since_a_revision() {
+	if !have_compiler() {
+		eprintln!("skipping: no system compiler");
+		return;
+	}
+
+	let dir = workspace("since");
+	std::process::Command::new("git")
+		.arg("-C")
+		.arg(&dir)
+		.args(["init", "-q"])
+		.status()
+		.unwrap();
+	for (key, value) in [("user.email", "forge@example.invalid"), ("user.name", "forge")] {
+		std::process::Command::new("git")
+			.arg("-C")
+			.arg(&dir)
+			.args(["config", key, value])
+			.status()
+			.unwrap();
+	}
+	std::process::Command::new("git")
+		.arg("-C")
+		.arg(&dir)
+		.args(["add", "."])
+		.status()
+		.unwrap();
+	std::process::Command::new("git")
+		.arg("-C")
+		.arg(&dir)
+		.args(["commit", "-q", "-m", "fixture"])
+		.status()
+		.unwrap();
+
+	std::fs::write(dir.join("src/main.c"), "int codec(void);\nint main(void) { return 0; }\n").unwrap();
+	let (ok, log) = run_forge(&dir, &["affected", "--since", "HEAD"]);
+	assert!(ok, "{log}");
+	assert!(log.contains("//:app"), "{log}");
 
 	std::fs::remove_dir_all(dir).unwrap();
 }

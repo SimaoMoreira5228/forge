@@ -57,6 +57,20 @@ enum Command {
 		#[arg(long, value_parser = ["label", "json", "dot", "count"], default_value = "label")]
 		output: String,
 	},
+	Affected {
+		#[arg(long, value_delimiter = ',')]
+		files: Vec<String>,
+		#[arg(long)]
+		since: Option<String>,
+		#[arg(long)]
+		json: bool,
+		#[arg(long, default_value = "debug")]
+		profile: String,
+	},
+	Projects {
+		#[arg(long)]
+		json: bool,
+	},
 	Stats {
 		#[arg(long, default_value = "10")]
 		limit: usize,
@@ -124,6 +138,7 @@ enum CacheAction {
 		#[arg(long)]
 		global: bool,
 	},
+	Verify,
 }
 
 #[derive(Subcommand)]
@@ -233,7 +248,8 @@ fn dispatch() -> Result<(), ForgeDiagnostic> {
 
 		Command::Watch { profile, test } => {
 			let config = forge_script::WorkspaceConfig::load(&workspace)?;
-			let packages = forge_script::discover_packages(&workspace, &config.discovery)?;
+			let subrepos = forge_engine::subrepos::materialize(&workspace, &config.subrepos, false)?;
+			let packages = forge_script::discover_packages(&workspace, &config.discovery, &subrepos)?;
 			let mut package_dirs: Vec<PathBuf> = packages
 				.iter()
 				.map(|p| p.file.parent().expect("config parent").to_path_buf())
@@ -269,6 +285,107 @@ fn dispatch() -> Result<(), ForgeDiagnostic> {
 				"{}",
 				forge_engine::reporting::query::format_results(&graph, &ids, format, &expr)
 			);
+			Ok(())
+		}
+
+		Command::Affected {
+			files,
+			since,
+			json,
+			profile,
+		} => {
+			let mut changed = files;
+			if let Some(revision) = since {
+				let output = std::process::Command::new("git")
+					.arg("-C")
+					.arg(&workspace)
+					.args(["diff", "--name-only", &revision])
+					.output()
+					.map_err(|error| ForgeDiagnostic::error(8, format!("git diff: {error}")))?;
+				if !output.status.success() {
+					return Err(ForgeDiagnostic::error(
+						8,
+						format!("git diff failed: {}", String::from_utf8_lossy(&output.stderr).trim()),
+					));
+				}
+				changed.extend(
+					String::from_utf8_lossy(&output.stdout)
+						.lines()
+						.filter(|line| !line.is_empty())
+						.map(str::to_string),
+				);
+			}
+
+			if changed.is_empty() {
+				return Err(ForgeDiagnostic::error(8, "affected needs --files or --since")
+					.with_help("example: forge affected --files src/main.c"));
+			}
+
+			let config = forge_script::WorkspaceConfig::load(&workspace)?;
+			let global_change = changed.iter().any(|file| {
+				file == "FORGE_ROOT" || config.build_defs.iter().any(|path| path.to_string_lossy() == file.as_str())
+			});
+
+			let engine = Engine::open(&workspace);
+			let (prepared, _) = engine.plan_dag(&profile)?;
+			let affected = if global_change {
+				prepared.graph.node_ids().collect()
+			} else {
+				forge_core::graph::affected::affected_targets(&prepared.graph, &changed)
+			};
+			let labels: Vec<String> = affected
+				.iter()
+				.map(|id| prepared.graph.component(*id).label.to_string())
+				.collect();
+
+			if json {
+				println!(
+					"{}",
+					serde_json::to_string(&labels).map_err(|error| ForgeDiagnostic::error(8, format!("json: {error}")))?
+				);
+			} else {
+				for label in labels {
+					println!("{label}");
+				}
+			}
+			Ok(())
+		}
+
+		Command::Projects { json } => {
+			let engine = Engine::open(&workspace);
+			let (prepared, _) = engine.plan_dag("debug")?;
+			let projects = forge_core::graph::project::ProjectGraph::from_build_graph(&prepared.graph);
+
+			if json {
+				let value = serde_json::json!({
+					"projects": projects
+						.projects()
+						.map(|project| {
+							(
+								project,
+								projects
+									.dependencies(project)
+									.map(|dependencies| dependencies.iter().cloned().collect::<Vec<_>>())
+									.unwrap_or_default(),
+							)
+						})
+						.collect::<std::collections::BTreeMap<_, _>>()
+				});
+				println!("{value}");
+			} else {
+				for project in projects.projects() {
+					let display = if project == "//" { "// (workspace)" } else { project };
+					let dependencies = projects
+						.dependencies(project)
+						.map(|dependencies| dependencies.iter().cloned().collect::<Vec<_>>())
+						.unwrap_or_default();
+					if dependencies.is_empty() {
+						println!("{display}");
+					} else {
+						println!("{display}: {}", dependencies.join(", "));
+					}
+				}
+			}
 			Ok(())
 		}
 
@@ -356,6 +473,24 @@ fn dispatch() -> Result<(), ForgeDiagnostic> {
 		}
 
 		Command::Cache { action } => match action {
+			CacheAction::Verify => {
+				let corrupt = forge_engine::cache::Cas::open().verify_all()?;
+				if corrupt.is_empty() {
+					println!("cache ok");
+					return Ok(());
+				}
+
+				for (key, mismatches) in &corrupt {
+					eprintln!("{key}:");
+					for mismatch in mismatches {
+						eprintln!("  {mismatch}");
+					}
+				}
+				Err(ForgeDiagnostic::error(
+					8,
+					format!("{} corrupted cache entries", corrupt.len()),
+				))
+			}
 			CacheAction::Clean { global } => {
 				let store = forge_engine::store::Store::open();
 				if global {
