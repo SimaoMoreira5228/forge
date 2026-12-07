@@ -28,12 +28,16 @@ pub struct Environment {
 	pub build_type: String,
 	pub cache: BTreeMap<String, String>,
 	pub packages: BTreeMap<String, Package>,
+	pub fetch: BTreeMap<String, String>,
+	pub probes: BTreeMap<String, String>,
+	pub probe_runner: Option<crate::probe::SharedProbeRunner>,
+	pub downloader: Option<crate::download::SharedDownloader>,
 }
 
 impl Environment {
 	pub fn new(root: impl Into<PathBuf>) -> Self {
 		Self {
-			root: root.into(),
+			root: std::path::absolute(root.into()).unwrap_or_default(),
 			source_dir: ".".to_string(),
 			binary_dir: "forge-out/cmake".to_string(),
 			system_name: host_system_name().to_string(),
@@ -43,6 +47,10 @@ impl Environment {
 			build_type: String::new(),
 			cache: BTreeMap::new(),
 			packages: BTreeMap::new(),
+			fetch: BTreeMap::new(),
+			probes: BTreeMap::new(),
+			probe_runner: None,
+			downloader: None,
 		}
 	}
 }

@@ -45,6 +45,14 @@ pub fn language_of(source: &str) -> Option<Language> {
 	}
 }
 
+pub fn is_assembly(source: &str) -> bool {
+	source.ends_with(".S") || source.ends_with(".s")
+}
+
+pub fn is_compilable(source: &str) -> bool {
+	language_of(source).is_some() || is_assembly(source)
+}
+
 pub fn languages_of(target: &Target) -> Vec<Language> {
 	let mut languages = Vec::new();
 	for source in &target.sources {
@@ -107,7 +115,12 @@ pub fn resolve_all(project: &Project, env: &Environment) -> Result<Vec<Resolved>
 }
 
 fn is_buildable_kind(target: &Target) -> bool {
-	!target.imported && target.kind != TargetKind::Interface
+	!target.imported && target.kind != TargetKind::Interface && !is_empty_archive(target)
+}
+
+fn is_empty_archive(target: &Target) -> bool {
+	matches!(target.kind, TargetKind::Static | TargetKind::Object)
+		&& !target.sources.iter().any(|source| is_compilable(source))
 }
 
 fn resolve_target(project: &Project, env: &Environment, target: &Target) -> Result<Resolved> {
@@ -157,6 +170,10 @@ impl Resolver<'_> {
 		}
 	}
 
+	fn root(&self) -> String {
+		self.env.root.to_string_lossy().into_owned()
+	}
+
 	fn evaluate_list(&self, items: &[String], link_context: bool) -> Result<Vec<String>> {
 		let genex = self.genex(link_context);
 		let mut values = Vec::new();
@@ -172,7 +189,7 @@ impl Resolver<'_> {
 		for directory in directories {
 			for path in split_list(&genex.evaluate(&directory.path)?) {
 				values.push(IncludeDir {
-					path: crate::paths::normalize(&path),
+					path: crate::paths::strip_root(&path, &self.root()),
 					system: directory.system,
 				});
 			}
@@ -195,7 +212,11 @@ impl Resolver<'_> {
 			}
 		}
 
-		let sources = self.evaluate_list(&target.sources, false)?;
+		let sources: Vec<String> = self
+			.evaluate_list(&target.sources, false)?
+			.iter()
+			.map(|source| crate::paths::strip_root(source, &self.root()))
+			.collect();
 		let standard = self.standard(target, &state.features);
 		Ok(Resolved {
 			name: target.name.clone(),
@@ -267,7 +288,7 @@ impl Resolver<'_> {
 	fn add_dependency(&self, state: &mut Accumulator, name: &str, owner: &Target) -> Result<()> {
 		let target = self.project.target(name).expect("link items name existing targets");
 		match target.kind {
-			TargetKind::Static | TargetKind::Object if !target.imported => {
+			TargetKind::Static | TargetKind::Object if !target.imported && !is_empty_archive(target) => {
 				if !state.dependencies.iter().any(|existing| existing == name) {
 					state.dependencies.push(name.to_string());
 				}

@@ -11,6 +11,7 @@ use crate::interpreter::targets::push_scoped;
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("add_library", add_library);
 	table.insert("add_executable", add_executable);
+	table.insert("add_custom_target", add_custom_target);
 	table.insert("target_sources", target_sources);
 	table.insert("target_include_directories", target_include_directories);
 	table.insert("target_compile_definitions", target_compile_definitions);
@@ -373,28 +374,38 @@ fn include_directories(interpreter: &mut Interpreter, invocation: &Invocation) -
 }
 
 fn add_compile_options(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
-	interpreter
-		.directory_mut()
-		.state
-		.options
-		.extend(invocation.args.iter().cloned());
+	append_directory_requirements(interpreter, &[], &invocation.args);
 	Ok(())
 }
 
 fn add_compile_definitions(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
-	let definitions = invocation.args.iter().map(|item| strip_definition_prefix(item));
-	interpreter.directory_mut().state.definitions.extend(definitions);
+	let definitions: Vec<String> = invocation.args.iter().map(|item| strip_definition_prefix(item)).collect();
+	append_directory_requirements(interpreter, &definitions, &[]);
 	Ok(())
 }
 
 fn add_definitions(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	let mut definitions = Vec::new();
+	let mut options = Vec::new();
 	for flag in &invocation.args {
 		match flag.strip_prefix("-D") {
-			Some(definition) => interpreter.directory_mut().state.definitions.push(definition.to_string()),
-			None => interpreter.directory_mut().state.options.push(flag.clone()),
+			Some(definition) => definitions.push(definition.to_string()),
+			None => options.push(flag.clone()),
 		}
 	}
+	append_directory_requirements(interpreter, &definitions, &options);
 	Ok(())
+}
+
+fn append_directory_requirements(interpreter: &mut Interpreter, definitions: &[String], options: &[String]) {
+	let current = interpreter.current_source_dir();
+	let state = &mut interpreter.directory_mut().state;
+	state.definitions.extend(definitions.iter().cloned());
+	state.options.extend(options.iter().cloned());
+	for target in interpreter.project.targets_in_directory_mut(&current) {
+		target.build.definitions.extend(definitions.iter().cloned());
+		target.build.options.extend(options.iter().cloned());
+	}
 }
 
 fn add_link_options(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
@@ -422,5 +433,23 @@ fn link_libraries(interpreter: &mut Interpreter, invocation: &Invocation) -> Res
 	let items: Vec<String> = invocation.args.iter().flat_map(|item| split_list(item)).collect();
 	let filtered = configuration_filtered(interpreter, &items);
 	interpreter.directory_mut().state.link_items.extend(filtered);
+	Ok(())
+}
+
+fn add_custom_target(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	invocation.require(1)?;
+	let name = invocation.args[0].clone();
+	if invocation.args[1..].iter().any(|word| word == "ALL") {
+		return Err(CmakeError::unsupported(format!(
+			"add_custom_target(`{name}` ALL) runs commands during the build, which is not supported"
+		))
+		.with_help("drop ALL so the target is only built on request, or express the step as a forge rule"));
+	}
+
+	interpreter.create_target(&name, TargetKind::Interface, &invocation.command.span, true)?;
+	interpreter
+		.require_target(&name)?
+		.properties
+		.insert("CUSTOM_TARGET".to_string(), "1".to_string());
 	Ok(())
 }

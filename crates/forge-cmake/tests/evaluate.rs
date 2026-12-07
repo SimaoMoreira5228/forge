@@ -180,7 +180,9 @@ fn file_glob_returns_sorted_workspace_relative_matches() {
 	let project = evaluate(&tree.environment()).unwrap();
 	let target = project.target("l").unwrap();
 	assert_eq!(target.sources, vec!["src/a.c", "src/b.c"]);
-	assert_eq!(target.properties["HEADERS"], "src/inner/x.h;src/y.h");
+	let root = tree.root.to_string_lossy();
+	let expected = format!("{root}/src/inner/x.h;{root}/src/y.h");
+	assert_eq!(target.properties["HEADERS"], expected);
 }
 
 #[test]
@@ -202,4 +204,69 @@ fn errors_render_with_a_labelled_source_snippet() {
 	let report = format!("{:?}", miette::Report::new(error));
 	assert!(report.contains("bogus_command"), "{report}");
 	assert!(report.contains("cmake::unsupported"), "{report}");
+}
+
+#[test]
+fn dependent_options_require_every_listed_condition() {
+	let tree = Tree::new("dependent");
+	tree.file(
+		"CMakeLists.txt",
+		"project(d)\nset(A ON)\nset(B OFF)\ncmake_dependent_option(BOTH \"both\" ON \"A;B\" OFF)\ncmake_dependent_option(EITHER \"either\" ON \"A;NOT B\" OFF)\nif(BOTH)\n add_library(both STATIC a.c)\nendif()\nif(EITHER)\n add_library(either STATIC a.c)\nendif()\n",
+	);
+
+	let project = evaluate(&tree.environment()).unwrap();
+	assert!(project.target("both").is_none());
+	assert!(project.target("either").is_some());
+}
+
+#[test]
+fn file_strings_reads_filtered_lines_into_a_list() {
+	let tree = Tree::new("strings");
+	tree.file(
+		"CMakeLists.txt",
+		"project(s)\nfile(STRINGS version.txt LINES REGEX \"^v\" LIMIT_COUNT 2)\nlist(LENGTH LINES COUNT)\nadd_library(count_${COUNT} STATIC a.c)\n",
+	)
+	.file("version.txt", "v1\nignored\nv2\nv3\n");
+
+	let project = evaluate(&tree.environment()).unwrap();
+	assert!(project.target("count_2").is_some());
+}
+
+#[test]
+fn separate_arguments_splits_unix_command_lines() {
+	let tree = Tree::new("separate");
+	tree.file(
+		"CMakeLists.txt",
+		"project(s)\nseparate_arguments(PARTS UNIX_COMMAND \"-DA=1 '-DB=two words' plain\")\nlist(LENGTH PARTS COUNT)\nlist(GET PARTS 1 SECOND)\nadd_library(lib${COUNT} STATIC a.c)\nset_target_properties(lib${COUNT} PROPERTIES SECOND \"${SECOND}\")\n",
+	);
+
+	let project = evaluate(&tree.environment()).unwrap();
+	assert_eq!(project.target("lib3").unwrap().properties["SECOND"], "-DB=two words");
+}
+
+#[test]
+fn errors_from_functions_defined_in_other_files_still_show_source() {
+	let tree = Tree::new("cross-file");
+	tree.file("CMakeLists.txt", "project(x)\ninclude(helper.cmake)\nrun_it()\n")
+		.file("helper.cmake", "function(run_it)\n  not_a_command(1)\nendfunction()\n");
+
+	let error = evaluate(&tree.environment()).unwrap_err();
+	let report = format!("{:?}", miette::Report::new(error));
+	assert!(report.contains("not_a_command(1)"), "{report}");
+}
+
+#[test]
+fn custom_targets_are_inert_unless_built_by_default() {
+	let tree = Tree::new("custom");
+	tree.file(
+		"CMakeLists.txt",
+		"project(c)\nadd_custom_target(uninstall COMMAND true)\nadd_library(l STATIC a.c)\nadd_dependencies(uninstall l)\n",
+	);
+	let project = evaluate(&tree.environment()).unwrap();
+	assert_eq!(project.target("uninstall").unwrap().properties["CUSTOM_TARGET"], "1");
+
+	let tree = Tree::new("custom-all");
+	tree.file("CMakeLists.txt", "project(c)\nadd_custom_target(gen ALL COMMAND true)\n");
+	let error = evaluate(&tree.environment()).unwrap_err();
+	assert!(error.message.contains("`gen` ALL"), "{}", error.message);
 }

@@ -35,6 +35,18 @@ pub fn join(base: &str, relative: &str) -> String {
 	normalize(&format!("{base}/{relative}"))
 }
 
+pub fn strip_root(path: &str, root: &str) -> String {
+	let normalized = normalize(path);
+	let root = normalize(root);
+	if normalized == root {
+		return ".".to_string();
+	}
+	match normalized.strip_prefix(&format!("{root}/")) {
+		Some(relative) => relative.to_string(),
+		None => normalized,
+	}
+}
+
 pub fn parent(path: &str) -> String {
 	let normalized = normalize(path);
 	match normalized.rfind('/') {
@@ -108,6 +120,14 @@ mod tests {
 		assert_eq!(join("src", "/abs/x.cpp"), "/abs/x.cpp");
 		assert_eq!(join(".", "a"), "a");
 		assert_eq!(join("src/io", "../base"), "src/base");
+	}
+
+	#[test]
+	fn strip_root_makes_paths_inside_the_root_relative() {
+		assert_eq!(strip_root("/w/src/a.c", "/w"), "src/a.c");
+		assert_eq!(strip_root("/w", "/w"), ".");
+		assert_eq!(strip_root("/usr/include", "/w"), "/usr/include");
+		assert_eq!(strip_root("/work/src", "/w"), "/work/src");
 	}
 
 	#[test]

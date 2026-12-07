@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod condition;
+pub mod download;
 pub mod environment;
 pub mod error;
 pub mod expand;
@@ -9,11 +10,15 @@ pub mod lexer;
 pub mod model;
 pub mod parser;
 pub mod paths;
+pub mod pattern;
+pub mod probe;
 pub mod usage;
 pub mod variables;
 
+pub use download::{Downloader, SharedDownloader};
 pub use environment::{Environment, ImportedTarget, Package};
 pub use error::{CmakeError, ErrorKind, Result, Span};
 pub use interpreter::evaluate;
 pub use model::{Project, Target, TargetKind};
-pub use usage::{Language, Resolved, language_of, languages_of, resolve_all};
+pub use probe::{ProbeLanguage, ProbeOutcome, ProbeRequest, ProbeRunner, SharedProbeRunner};
+pub use usage::{Language, Resolved, is_assembly, is_compilable, language_of, languages_of, resolve_all};

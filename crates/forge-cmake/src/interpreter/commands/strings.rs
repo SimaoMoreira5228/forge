@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use regex::Regex;
-
 use crate::error::{CmakeError, Result};
 use crate::expand::join_list;
 
@@ -145,10 +143,6 @@ fn compare(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	Ok(())
 }
 
-fn compile(pattern: &str) -> Result<Regex> {
-	Regex::new(pattern).map_err(|error| CmakeError::evaluation(format!("invalid regular expression `{pattern}`: {error}")))
-}
-
 fn regex(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	let (mode, arguments) = rest.split_first().ok_or_else(|| wrong("REGEX"))?;
 	match mode.as_str() {
@@ -156,7 +150,7 @@ fn regex(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 			let [pattern, output, input @ ..] = arguments else {
 				return Err(wrong("REGEX MATCH"));
 			};
-			let regex = compile(pattern)?;
+			let regex = crate::pattern::compile(pattern)?;
 			let text = input.concat();
 			match regex.captures(&text) {
 				Some(captures) => {
@@ -177,7 +171,7 @@ fn regex(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 			let [pattern, output, input @ ..] = arguments else {
 				return Err(wrong("REGEX MATCHALL"));
 			};
-			let regex = compile(pattern)?;
+			let regex = crate::pattern::compile(pattern)?;
 			let text = input.concat();
 			let matches: Vec<String> = regex.find_iter(&text).map(|m| m.as_str().to_string()).collect();
 			interpreter.vars.set(output, join_list(&matches));
@@ -186,7 +180,7 @@ fn regex(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 			let [pattern, replacement, output, input @ ..] = arguments else {
 				return Err(wrong("REGEX REPLACE"));
 			};
-			let regex = compile(pattern)?;
+			let regex = crate::pattern::compile(pattern)?;
 			let text = input.concat();
 			interpreter.vars.set(
 				output,

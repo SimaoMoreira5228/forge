@@ -41,6 +41,14 @@ pub struct DirectoryState {
 	pub exclude_from_all: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredContent {
+	pub source_subdir: Option<String>,
+	pub url: Option<String>,
+	pub sha256: Option<String>,
+	pub populated: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Directory {
 	pub source: String,
@@ -56,6 +64,8 @@ pub struct Interpreter<'a> {
 	pub(crate) directories: Vec<Directory>,
 	pub(crate) included_once: HashSet<String>,
 	pub(crate) global_properties: HashMap<String, String>,
+	pub(crate) declared_content: HashMap<String, DeclaredContent>,
+	pub(crate) check_states: Vec<Vec<(String, Option<String>)>>,
 	pending_flow: Option<Flow>,
 	handlers: HashMap<&'static str, Handler>,
 	depth: usize,
@@ -95,6 +105,8 @@ impl<'a> Interpreter<'a> {
 			directories: Vec::new(),
 			included_once: HashSet::new(),
 			global_properties: HashMap::new(),
+			declared_content: HashMap::new(),
+			check_states: Vec::new(),
 			pending_flow: None,
 			handlers,
 			depth: 0,
@@ -110,8 +122,8 @@ impl<'a> Interpreter<'a> {
 		let source = self.env.source_dir.clone();
 		let binary = self.env.binary_dir.clone();
 		self.enter_directory(&source, &binary);
-		self.vars.set("CMAKE_SOURCE_DIR", source.clone());
-		self.vars.set("CMAKE_BINARY_DIR", binary);
+		self.vars.set("CMAKE_SOURCE_DIR", self.absolute(&source));
+		self.vars.set("CMAKE_BINARY_DIR", self.absolute(&binary));
 
 		let entry = paths::join(&source, "CMakeLists.txt");
 		let flow = self.run_file(&entry)?;
@@ -130,8 +142,27 @@ impl<'a> Interpreter<'a> {
 			binary: binary.to_string(),
 			state,
 		});
-		self.vars.set("CMAKE_CURRENT_SOURCE_DIR", source.to_string());
-		self.vars.set("CMAKE_CURRENT_BINARY_DIR", binary.to_string());
+		self.vars.set("CMAKE_CURRENT_SOURCE_DIR", self.absolute(source));
+		self.vars.set("CMAKE_CURRENT_BINARY_DIR", self.absolute(binary));
+	}
+
+	pub(crate) fn include_directory(&mut self, source: &str, binary: &str) -> Result<()> {
+		self.include_directory_with(source, binary, false)
+	}
+
+	pub(crate) fn include_directory_with(&mut self, source: &str, binary: &str, exclude: bool) -> Result<()> {
+		let entry = paths::join(source, "CMakeLists.txt");
+		self.enter_directory(source, binary);
+		if exclude {
+			self.directory_mut().state.exclude_from_all = true;
+		}
+		self.vars.push_frame();
+		self.vars.set("CMAKE_CURRENT_SOURCE_DIR", self.absolute(source));
+		self.vars.set("CMAKE_CURRENT_BINARY_DIR", self.absolute(binary));
+		let result = self.run_file(&entry);
+		self.vars.pop_frame();
+		self.leave_directory();
+		result.map(|_| ())
 	}
 
 	pub(crate) fn leave_directory(&mut self) {
@@ -150,7 +181,25 @@ impl<'a> Interpreter<'a> {
 		self.directory().source.clone()
 	}
 
+	pub(crate) fn root(&self) -> String {
+		self.env.root.to_string_lossy().into_owned()
+	}
+
+	pub(crate) fn absolute(&self, path: &str) -> String {
+		if paths::is_absolute(path) {
+			return paths::normalize(path);
+		}
+		paths::join(&self.root(), path)
+	}
+
+	pub(crate) fn to_workspace(&self, path: &str) -> String {
+		paths::strip_root(path, &self.root())
+	}
+
 	pub(crate) fn resolve_source_path(&self, path: &str) -> String {
+		if paths::is_absolute(path) {
+			return self.to_workspace(path);
+		}
 		paths::join(&self.directory().source, path)
 	}
 
@@ -172,16 +221,19 @@ impl<'a> Interpreter<'a> {
 		let location = PathBuf::from(path);
 		let file = crate::parser::parse(&text, &Arc::new(location.clone()))
 			.map_err(|error| error.with_source_text(&location, &text))?;
-		self.run_parsed_file(&file)
-			.map_err(|error| error.with_source_text(&location, &text))
+		self.run_parsed_file(&file).map_err(|error| {
+			error
+				.with_source_text(&location, &text)
+				.with_source_from(|path| self.read_workspace_file(&path.to_string_lossy()).ok())
+		})
 	}
 
 	pub(crate) fn run_parsed_file(&mut self, file: &SourceFile) -> Result<Flow> {
 		let path = file.path.to_string_lossy().to_string();
 		let previous_file = self.vars.get("CMAKE_CURRENT_LIST_FILE").map(str::to_string);
 		let previous_dir = self.vars.get("CMAKE_CURRENT_LIST_DIR").map(str::to_string);
-		self.vars.set("CMAKE_CURRENT_LIST_FILE", path.clone());
-		self.vars.set("CMAKE_CURRENT_LIST_DIR", paths::parent(&path));
+		self.vars.set("CMAKE_CURRENT_LIST_FILE", self.absolute(&path));
+		self.vars.set("CMAKE_CURRENT_LIST_DIR", self.absolute(&paths::parent(&path)));
 
 		let flow = self.exec_statements(&file.statements);
 

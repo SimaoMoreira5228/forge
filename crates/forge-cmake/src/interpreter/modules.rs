@@ -1,4 +1,4 @@
-use crate::error::{CmakeError, Result};
+use crate::error::Result;
 use crate::paths;
 
 use super::Interpreter;
@@ -42,11 +42,20 @@ impl Interpreter<'_> {
 			| "CheckCXXCompilerFlag"
 			| "CheckCSourceCompiles"
 			| "CheckCXXSourceCompiles"
+			| "CheckCSourceRuns"
+			| "CheckCXXSourceRuns"
 			| "CheckIncludeFile"
+			| "CheckIncludeFiles"
+			| "CheckIncludeFileCXX"
 			| "CheckSymbolExists"
+			| "CheckCXXSymbolExists"
 			| "CheckFunctionExists"
-			| "CheckTypeSize" => Err(CmakeError::unsupported(format!("CMake module `{name}` is not supported"))
-				.with_help("feature probes would run a compiler during evaluation, which a hermetic build forbids")),
+			| "CheckTypeSize"
+			| "CheckLibraryExists"
+			| "CheckStructHasMember"
+			| "CheckLinkerFlag"
+			| "CMakePushCheckState"
+			| "TestBigEndian" => Ok(true),
 			_ => Ok(false),
 		}
 	}

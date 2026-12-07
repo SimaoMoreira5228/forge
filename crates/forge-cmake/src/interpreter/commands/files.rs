@@ -27,6 +27,7 @@ fn file(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
 	match subcommand {
 		"GLOB" | "GLOB_RECURSE" => glob(interpreter, subcommand == "GLOB_RECURSE", rest),
 		"READ" => read(interpreter, rest),
+		"STRINGS" => strings(interpreter, rest),
 		"REAL_PATH" => real_path(interpreter, rest),
 		"RELATIVE_PATH" => {
 			let [variable, base, path] = rest else {
@@ -46,6 +47,15 @@ fn file(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
 			interpreter.vars.set(variable, path.replace('\\', "/"));
 			Ok(())
 		}
+		"WRITE" | "APPEND" => {
+			let [path, content @ ..] = rest else {
+				return Err(CmakeError::evaluation(format!("file({subcommand}) needs a path and content")));
+			};
+			let target = super::resolve_output(interpreter, path);
+			super::write_generated(interpreter, &target, &content.concat(), subcommand == "APPEND")
+		}
+		"DOWNLOAD" => download(interpreter, rest),
+		"ARCHIVE_EXTRACT" => extract(interpreter, rest),
 		"MAKE_DIRECTORY" | "REMOVE" | "REMOVE_RECURSE" | "CREATE_LINK" | "TOUCH" => {
 			interpreter.note_ignored(invocation);
 			if subcommand == "CREATE_LINK"
@@ -59,6 +69,79 @@ fn file(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
 		other => Err(CmakeError::unsupported(format!("file({other}) is not supported"))
 			.with_help("builds are hermetic, so commands that write, download or extract files are not implemented yet")),
 	}
+}
+
+fn download(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
+	let [url, destination, options @ ..] = rest else {
+		return Err(CmakeError::evaluation("file(DOWNLOAD) needs a url and a destination"));
+	};
+	let hash = options
+		.iter()
+		.position(|word| word == "EXPECTED_HASH")
+		.and_then(|position| options.get(position + 1))
+		.ok_or_else(|| {
+			CmakeError::unsupported(format!("file(DOWNLOAD) of `{url}` is not pinned"))
+				.with_help("add EXPECTED_HASH SHA256=<digest> so the download is verified and cached by content")
+		})?;
+	let sha256 = super::fetch::parse_sha256(hash)?;
+	let target = super::resolve_output(interpreter, destination);
+	let build_path = require_build_path(&target)?;
+	let downloader = interpreter.env.downloader.clone().ok_or_else(|| {
+		CmakeError::unsupported(format!(
+			"file(DOWNLOAD) of `{url}` needs network access that is unavailable here"
+		))
+	})?;
+
+	let blob = downloader.download(url, &sha256).map_err(CmakeError::evaluation)?;
+	let full = interpreter.workspace_path(&build_path);
+	if let Some(parent) = full.parent() {
+		std::fs::create_dir_all(parent).map_err(|error| CmakeError::evaluation(error.to_string()))?;
+	}
+	std::fs::copy(&blob, &full).map_err(|error| CmakeError::evaluation(format!("cannot place `{build_path}`: {error}")))?;
+
+	if let Some(position) = options.iter().position(|word| word == "STATUS") {
+		if let Some(variable) = options.get(position + 1) {
+			interpreter.vars.set(variable, "0;\"no error\"");
+		}
+	}
+	Ok(())
+}
+
+fn extract(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
+	let input = rest
+		.iter()
+		.position(|word| word == "INPUT")
+		.and_then(|position| rest.get(position + 1))
+		.ok_or_else(|| CmakeError::evaluation("file(ARCHIVE_EXTRACT) needs INPUT <archive>"))?;
+	let destination = rest
+		.iter()
+		.position(|word| word == "DESTINATION")
+		.and_then(|position| rest.get(position + 1))
+		.ok_or_else(|| CmakeError::evaluation("file(ARCHIVE_EXTRACT) needs DESTINATION <directory>"))?;
+
+	let target = super::resolve_output(interpreter, destination);
+	let build_path = require_build_path(&target)?;
+	let downloader = interpreter
+		.env
+		.downloader
+		.clone()
+		.ok_or_else(|| CmakeError::unsupported("file(ARCHIVE_EXTRACT) is unavailable here"))?;
+
+	let archive = interpreter.workspace_path(&interpreter.resolve_source_path(input));
+	let full = interpreter.workspace_path(&build_path);
+	std::fs::create_dir_all(&full).map_err(|error| CmakeError::evaluation(error.to_string()))?;
+	downloader.extract(&archive, &full).map_err(CmakeError::evaluation)
+}
+
+fn require_build_path(path: &str) -> Result<String> {
+	let relative = paths::normalize(path);
+	if relative.starts_with("forge-out/") {
+		return Ok(relative);
+	}
+	Err(
+		CmakeError::unsupported(format!("writing `{relative}` outside the build directory is not supported"))
+			.with_help("downloads and extractions must target the CMake binary directory (forge-out/)"),
+	)
 }
 
 fn glob(interpreter: &mut Interpreter, recursive: bool, rest: &[String]) -> Result<()> {
@@ -104,10 +187,16 @@ fn glob(interpreter: &mut Interpreter, recursive: bool, rest: &[String]) -> Resu
 	}
 	matches.sort();
 
-	if let Some(base) = relative {
-		let base = interpreter.resolve_source_path(base);
-		matches = matches.iter().map(|path| paths::relative_to(path, &base)).collect();
-	}
+	matches = match relative {
+		Some(base) => {
+			let base = interpreter.absolute(&interpreter.resolve_source_path(base));
+			matches
+				.iter()
+				.map(|path| paths::relative_to(&interpreter.absolute(path), &base))
+				.collect()
+		}
+		None => matches.iter().map(|path| interpreter.absolute(path)).collect(),
+	};
 	interpreter.vars.set(variable, join_list(&matches));
 	Ok(())
 }
@@ -235,13 +324,58 @@ fn read(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	Ok(())
 }
 
+fn strings(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
+	let [path, variable, options @ ..] = rest else {
+		return Err(CmakeError::evaluation("file(STRINGS) needs a path and a variable"));
+	};
+
+	let mut pattern: Option<Regex> = None;
+	let mut limit = usize::MAX;
+	let mut index = 0;
+	while index < options.len() {
+		match options[index].as_str() {
+			"REGEX" => {
+				index += 1;
+				let text = options
+					.get(index)
+					.ok_or_else(|| CmakeError::evaluation("file(STRINGS REGEX) needs a pattern"))?;
+				pattern = Some(crate::pattern::compile(text)?);
+			}
+			"LIMIT_COUNT" => {
+				index += 1;
+				limit = options
+					.get(index)
+					.and_then(|value| value.parse().ok())
+					.ok_or_else(|| CmakeError::evaluation("file(STRINGS LIMIT_COUNT) needs a number"))?;
+			}
+			other => {
+				return Err(CmakeError::unsupported(format!("file(STRINGS {other}) is not supported")));
+			}
+		}
+		index += 1;
+	}
+
+	let resolved = interpreter.resolve_source_path(path);
+	let text = interpreter
+		.read_workspace_file(&resolved)
+		.map_err(|error| CmakeError::evaluation(format!("file(STRINGS) cannot read `{resolved}`: {error}")))?;
+	let lines: Vec<String> = text
+		.lines()
+		.filter(|line| pattern.as_ref().is_none_or(|regex| regex.is_match(line)))
+		.take(limit)
+		.map(|line| line.replace(';', "\\;"))
+		.collect();
+	interpreter.vars.set(variable, lines.join(";"));
+	Ok(())
+}
+
 fn real_path(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	let [path, variable, ..] = rest else {
 		return Err(CmakeError::evaluation("file(REAL_PATH) needs a path and a variable"));
 	};
 	let base = match rest.iter().position(|word| word == "BASE_DIRECTORY") {
 		Some(position) => rest.get(position + 1).cloned().unwrap_or_default(),
-		None => interpreter.current_source_dir(),
+		None => interpreter.absolute(&interpreter.current_source_dir()),
 	};
 	interpreter.vars.set(variable, paths::join(&base, path));
 	Ok(())
@@ -254,7 +388,7 @@ fn get_filename_component(interpreter: &mut Interpreter, invocation: &Invocation
 	};
 	let base = match invocation.args.iter().position(|word| word == "BASE_DIR") {
 		Some(position) => invocation.args.get(position + 1).cloned().unwrap_or_default(),
-		None => interpreter.current_source_dir(),
+		None => interpreter.absolute(&interpreter.current_source_dir()),
 	};
 
 	let value = match component.as_str() {
@@ -358,18 +492,8 @@ fn include(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()>
 		.position(|word| word == "RESULT_VARIABLE")
 		.and_then(|position| invocation.args.get(position + 1));
 
-	let looks_like_path = target.contains('/') || target.ends_with(".cmake");
-	let resolved = if looks_like_path {
-		let path = interpreter.resolve_source_path(&target);
-		interpreter.workspace_path(&path).is_file().then_some(path)
-	} else {
-		interpreter.find_module(&target)
-	};
-
+	let resolved = locate_include(interpreter, &target)?;
 	let Some(path) = resolved else {
-		if interpreter.builtin_module(&target)? {
-			return Ok(());
-		}
 		if optional {
 			if let Some(variable) = result_variable {
 				interpreter.vars.set(variable, "NOTFOUND");
@@ -380,11 +504,28 @@ fn include(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()>
 			.with_help("add its directory to CMAKE_MODULE_PATH or use a path relative to the current directory"));
 	};
 
-	interpreter.run_file(&path)?;
+	if !path.is_empty() {
+		interpreter.run_file(&path)?;
+	}
 	if let Some(variable) = result_variable {
 		interpreter.vars.set(variable, path);
 	}
 	Ok(())
+}
+
+fn locate_include(interpreter: &mut Interpreter, target: &str) -> Result<Option<String>> {
+	if paths::is_absolute(target) {
+		let path = interpreter.to_workspace(target);
+		return Ok(interpreter.workspace_path(&path).is_file().then_some(path));
+	}
+	if let Some(module) = interpreter.find_module(target) {
+		return Ok(Some(interpreter.to_workspace(&module)));
+	}
+	if interpreter.builtin_module(target)? {
+		return Ok(Some(String::new()));
+	}
+	let path = interpreter.resolve_source_path(target);
+	Ok(interpreter.workspace_path(&path).is_file().then_some(path))
 }
 
 fn include_guard(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
@@ -421,17 +562,7 @@ fn add_subdirectory(interpreter: &mut Interpreter, invocation: &Invocation) -> R
 		return Err(CmakeError::evaluation(format!("add_subdirectory: `{entry}` does not exist")));
 	}
 
-	interpreter.enter_directory(&source, &binary);
-	if exclude {
-		interpreter.directory_mut().state.exclude_from_all = true;
-	}
-	interpreter.vars.push_frame();
-	interpreter.vars.set("CMAKE_CURRENT_SOURCE_DIR", source);
-	interpreter.vars.set("CMAKE_CURRENT_BINARY_DIR", binary);
-	let result = interpreter.run_file(&entry);
-	interpreter.vars.pop_frame();
-	interpreter.leave_directory();
-	result.map(|_| ())
+	interpreter.include_directory_with(&source, &binary, exclude)
 }
 
 #[cfg(test)]

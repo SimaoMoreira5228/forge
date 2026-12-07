@@ -1,5 +1,3 @@
-use regex::Regex;
-
 use crate::error::{CmakeError, Result};
 
 #[derive(Debug, Clone)]
@@ -223,8 +221,7 @@ impl Parser<'_> {
 	}
 
 	fn matches(&mut self, subject: &str, pattern: &str) -> Result<bool> {
-		let regex = Regex::new(pattern)
-			.map_err(|error| CmakeError::evaluation(format!("invalid regular expression `{pattern}`: {error}")))?;
+		let regex = crate::pattern::compile(pattern)?;
 		let Some(captures) = regex.captures(subject) else {
 			return Ok(false);
 		};

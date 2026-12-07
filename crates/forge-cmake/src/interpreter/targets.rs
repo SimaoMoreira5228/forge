@@ -136,7 +136,10 @@ impl Interpreter<'_> {
 		let items: Vec<String> = values.iter().flat_map(|value| split_list(value)).collect();
 		match property {
 			"COMPILE_DEFINITIONS" => entry.definitions.extend(items),
-			"COMPILE_OPTIONS" | "COMPILE_FLAGS" => entry.options.extend(items),
+			"COMPILE_OPTIONS" => entry.options.extend(items),
+			"COMPILE_FLAGS" => entry
+				.options
+				.extend(items.iter().flat_map(|item| item.split_whitespace().map(str::to_string))),
 			"GENERATED" => entry.generated = items.first().is_some_and(|value| crate::condition::is_true_constant(value)),
 			"LANGUAGE" | "SKIP_PRECOMPILE_HEADERS" | "SKIP_UNITY_BUILD_INCLUSION" | "HEADER_FILE_ONLY" => {}
 			other => {

@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use regex::Regex;
-
 use crate::error::{CmakeError, Result};
 use crate::expand::{join_list, split_list};
 
@@ -162,8 +160,7 @@ fn filter(items: &mut Vec<String>, rest: &[String]) -> Result<()> {
 	if kind != "REGEX" {
 		return Err(CmakeError::unsupported(format!("list(FILTER ... {kind}) is not supported")));
 	}
-	let regex = Regex::new(pattern)
-		.map_err(|error| CmakeError::evaluation(format!("invalid regular expression `{pattern}`: {error}")))?;
+	let regex = crate::pattern::compile(pattern)?;
 	let include = mode == "INCLUDE";
 	items.retain(|item| regex.is_match(item) == include);
 	Ok(())
@@ -197,8 +194,7 @@ fn transform(items: &mut [String], rest: &[String]) -> Result<()> {
 			let [pattern, replacement] = arguments else {
 				return Err(missing("TRANSFORM REPLACE"));
 			};
-			let regex = Regex::new(pattern)
-				.map_err(|error| CmakeError::evaluation(format!("invalid regular expression `{pattern}`: {error}")))?;
+			let regex = crate::pattern::compile(pattern)?;
 			let replacement = cmake_replacement(replacement);
 			apply(items, |item| regex.replace_all(item, replacement.as_str()).into_owned());
 		}

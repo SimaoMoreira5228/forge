@@ -17,6 +17,10 @@ const IGNORED_COMMANDS: &[&str] = &[
 	"cpack_add_component",
 	"enable_testing",
 	"add_feature_info",
+	"feature_summary",
+	"write_basic_package_version_file",
+	"configure_package_config_file",
+	"set_package_properties",
 ];
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
@@ -29,6 +33,7 @@ pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("cmake_dependent_option", dependent_option);
 	table.insert("set_property", super::properties::set_property);
 	table.insert("get_property", super::properties::get_property);
+	table.insert("get_directory_property", super::properties::get_directory_property);
 	for name in IGNORED_COMMANDS {
 		table.insert(name, ignore);
 	}
@@ -86,8 +91,8 @@ fn project(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()>
 		check_language(language)?;
 	}
 
-	let source = interpreter.current_source_dir();
-	let binary = interpreter.directory().binary.clone();
+	let source = interpreter.absolute(&interpreter.current_source_dir());
+	let binary = interpreter.absolute(&interpreter.directory().binary.clone());
 	let top_level = interpreter.directories.len() == 1;
 	let flag = if top_level { "ON" } else { "OFF" };
 
@@ -117,9 +122,12 @@ fn project(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()>
 
 fn check_language(language: &str) -> Result<()> {
 	match language {
-		"C" | "CXX" | "NONE" => Ok(()),
-		other => Err(CmakeError::unsupported(format!("language `{other}` is not supported"))
-			.with_help("forge's C cell builds C and C++ only")),
+		"C" | "CXX" | "ASM" | "NONE" => Ok(()),
+		other => Err(
+			CmakeError::unsupported(format!("language `{other}` is not supported")).with_help(
+				"forge's C cell builds C and C++ sources; ASM may be declared but assembly sources are not compiled",
+			),
+		),
 	}
 }
 
@@ -196,11 +204,20 @@ fn dependent_option(interpreter: &mut Interpreter, invocation: &Invocation) -> R
 	invocation.require(5)?;
 	let name = &invocation.args[0];
 	let default = &invocation.args[2];
-	let condition: Vec<crate::condition::Operand> = split_list(&invocation.args[3])
-		.into_iter()
-		.map(|text| crate::condition::Operand { text, quoted: false })
-		.collect();
-	let enabled = crate::condition::evaluate(&condition, interpreter)?;
+	let mut enabled = true;
+	for clause in split_list(&invocation.args[3]) {
+		let operands: Vec<crate::condition::Operand> = clause
+			.split_whitespace()
+			.map(|text| crate::condition::Operand {
+				text: text.to_string(),
+				quoted: false,
+			})
+			.collect();
+		if !crate::condition::evaluate(&operands, interpreter)? {
+			enabled = false;
+			break;
+		}
+	}
 	let forced = invocation.args.get(4).cloned().unwrap_or_default();
 
 	if enabled {

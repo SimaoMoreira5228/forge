@@ -113,7 +113,7 @@ impl Genex<'_> {
 				))
 			}
 			"PLATFORM_ID" => Ok(self.id_matches(arguments, &self.env.system_name, raw.is_some())),
-			"BUILD_INTERFACE" | "BUILD_LOCAL_INTERFACE" => Ok(raw.unwrap_or_default().to_string()),
+			"BUILD_INTERFACE" | "BUILD_LOCAL_INTERFACE" => self.evaluate(raw.unwrap_or_default()),
 			"INSTALL_INTERFACE" => Ok(String::new()),
 			"LINK_ONLY" => Ok(if self.link_context {
 				first().to_string()

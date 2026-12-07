@@ -12,6 +12,7 @@ pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("option", option);
 	table.insert("mark_as_advanced", ignore_command);
 	table.insert("cmake_parse_arguments", parse_arguments);
+	table.insert("separate_arguments", separate_arguments);
 }
 
 fn ignore_command(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
@@ -181,4 +182,75 @@ fn parse_arguments(interpreter: &mut Interpreter, invocation: &Invocation) -> Re
 		.vars
 		.set(&format!("{prefix}_KEYWORDS_MISSING_VALUES"), join_list(&missing));
 	Ok(())
+}
+
+fn separate_arguments(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	invocation.require(1)?;
+	let variable = &invocation.args[0];
+	let (mode, text) = match invocation.args.get(1).map(String::as_str) {
+		Some(mode @ ("UNIX_COMMAND" | "WINDOWS_COMMAND" | "NATIVE_COMMAND")) => {
+			let text = invocation.args.get(2).cloned().unwrap_or_default();
+			(mode, text)
+		}
+		Some(text) => ("", text.to_string()),
+		None => ("", interpreter.vars.get(variable).unwrap_or_default().to_string()),
+	};
+
+	let words = match mode {
+		"UNIX_COMMAND" | "NATIVE_COMMAND" => unix_words(&text)?,
+		"WINDOWS_COMMAND" => {
+			return Err(CmakeError::unsupported(
+				"separate_arguments(WINDOWS_COMMAND) is not supported",
+			));
+		}
+		_ => text.split_whitespace().map(str::to_string).collect(),
+	};
+	interpreter.vars.set(variable, join_list(&words));
+	Ok(())
+}
+
+fn unix_words(text: &str) -> Result<Vec<String>> {
+	let mut words = Vec::new();
+	let mut current = String::new();
+	let mut started = false;
+	let mut quote: Option<char> = None;
+	let mut chars = text.chars();
+	while let Some(ch) = chars.next() {
+		match (quote, ch) {
+			(Some(open), ch) if ch == open => quote = None,
+			(Some(_), '\\') => {
+				if let Some(next) = chars.next() {
+					current.push(next);
+				}
+			}
+			(Some(_), ch) => current.push(ch),
+			(None, '\'' | '"') => {
+				quote = Some(ch);
+				started = true;
+			}
+			(None, '\\') => {
+				started = true;
+				if let Some(next) = chars.next() {
+					current.push(next);
+				}
+			}
+			(None, ch) if ch.is_whitespace() => {
+				if started {
+					words.push(std::mem::take(&mut current));
+					started = false;
+				}
+			}
+			(None, ch) => {
+				started = true;
+				current.push(ch);
+			}
+		}
+	}
+	if quote.is_some() {
+		return Err(CmakeError::evaluation("unterminated quote in separate_arguments"));
+	}
+	if started {
+		words.push(current);
+	}
+	Ok(words)
 }

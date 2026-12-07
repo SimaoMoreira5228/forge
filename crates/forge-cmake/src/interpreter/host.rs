@@ -22,11 +22,11 @@ impl ConditionHost for Interpreter<'_> {
 	}
 
 	fn path_exists(&self, path: &str) -> bool {
-		self.workspace_path(path).exists()
+		self.workspace_path(&self.resolve_source_path(path)).exists()
 	}
 
 	fn is_directory(&self, path: &str) -> bool {
-		self.workspace_path(path).is_dir()
+		self.workspace_path(&self.resolve_source_path(path)).is_dir()
 	}
 
 	fn record_match(&mut self, groups: &[String]) {
@@ -66,7 +66,11 @@ impl Interpreter<'_> {
 			self.vars
 				.set(&format!("CMAKE_{language}_COMPILER_VERSION"), env.compiler_version.clone());
 			self.vars.set(&format!("CMAKE_{language}_COMPILER_LOADED"), "1");
+			self.vars.set(&format!("CMAKE_{language}_COMPILER_ARCHITECTURE_ID"), "");
+			self.vars.set(&format!("CMAKE_{language}_COMPILER_FRONTEND_VARIANT"), "");
 		}
+		self.vars.set("CMAKE_C_STANDARD_DEFAULT", "17");
+		self.vars.set("CMAKE_CXX_STANDARD_DEFAULT", "17");
 		self.vars.set("CMAKE_C_COMPILER", "cc");
 		self.vars.set("CMAKE_CXX_COMPILER", "c++");
 

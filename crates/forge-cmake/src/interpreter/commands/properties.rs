@@ -85,3 +85,27 @@ pub fn get_property(interpreter: &mut Interpreter, invocation: &Invocation) -> R
 	}
 	Ok(())
 }
+
+pub fn get_directory_property(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	invocation.require(2)?;
+	let variable = &invocation.args[0];
+	let property = invocation.args.last().expect("require(2) guarantees arguments");
+	let value = match property.as_str() {
+		"PARENT_DIRECTORY" => {
+			let count = interpreter.directories.len();
+			match count {
+				0 | 1 => String::new(),
+				_ => interpreter.absolute(&interpreter.directories[count - 2].source),
+			}
+		}
+		"COMPILE_DEFINITIONS" => join_list(&interpreter.directory().state.definitions),
+		"COMPILE_OPTIONS" => join_list(&interpreter.directory().state.options),
+		other => {
+			return Err(CmakeError::unsupported(format!(
+				"get_directory_property({other}) is not supported"
+			)));
+		}
+	};
+	interpreter.vars.set(variable, value);
+	Ok(())
+}

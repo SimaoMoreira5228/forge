@@ -96,6 +96,20 @@ impl CmakeError {
 		self
 	}
 
+	pub fn with_source_from(mut self, read: impl Fn(&PathBuf) -> Option<String>) -> Self {
+		if self.source_code.is_some() {
+			return self;
+		}
+		let Some(span) = &self.span else {
+			return self;
+		};
+		if let Some(text) = read(span.file.as_ref()) {
+			let name = span.file.display().to_string();
+			self.source_code = Some(Arc::new(NamedSource::new(name, text)));
+		}
+		self
+	}
+
 	pub fn located(&self) -> String {
 		match &self.span {
 			Some(span) => format!("{span}: {}", self.message),
