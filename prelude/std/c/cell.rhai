@@ -280,6 +280,7 @@ fn link_one(ctx, objs, exe_dir, exe_path) {
 			inputs: archives,
 			execution_deps: objs + ctx.dep_archives + archives,
 			outputs: [exe_path],
+			artifact: exe_path,
 			env: #{},
 			toolchain_id: ctx.tool_id(),
 		});

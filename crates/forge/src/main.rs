@@ -15,6 +15,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+	#[command(hide = true)]
+	CmakeScript {
+		#[arg(allow_hyphen_values = true, trailing_var_arg = true)]
+		arguments: Vec<String>,
+	},
 	Init,
 	Build {
 		target: Option<String>,
@@ -152,6 +157,8 @@ fn dispatch() -> Result<(), ForgeDiagnostic> {
 	let workspace: PathBuf = std::env::current_dir().expect("cwd");
 
 	match cli.command {
+		Command::CmakeScript { arguments } => forge_script::frontend::cmake::run_script(&workspace, &arguments),
+
 		Command::Init => init(&workspace),
 
 		Command::Build { target, profile } => {

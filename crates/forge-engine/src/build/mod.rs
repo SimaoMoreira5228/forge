@@ -1,3 +1,4 @@
+mod artifacts;
 pub mod depfile;
 mod exec;
 mod plan_cache;

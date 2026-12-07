@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use forge_cmake::{Language, Project, Resolved, TargetKind, is_assembly, is_compilable, language_of, paths};
+use forge_cmake::{
+	CustomRule, Language, Project, Resolved, Runner, TargetKind, is_assembly, is_compilable, language_of, paths,
+};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
 use crate::declaration::{FieldsBuilder, TargetDecl, TargetKind as DeclKind};
@@ -14,13 +16,15 @@ pub fn lower(
 	workspace: &Path,
 	package: &str,
 	test_data: &BTreeMap<String, Vec<String>>,
+	custom: &[CustomRule],
 ) -> Result<Vec<TargetDecl>, ForgeDiagnostic> {
 	let mut headers = HeaderIndex::new(workspace);
 	let tests = executable_tests(project)?;
+	let produced_outputs: Vec<String> = custom.iter().flat_map(|rule| rule.outputs.iter().cloned()).collect();
 	let mut declarations = Vec::new();
 	for target in resolved {
 		let arguments = tests.get(target.name.as_str());
-		let mut declaration = lower_target(project, target, package, &mut headers, arguments)?;
+		let mut declaration = lower_target(project, target, package, &mut headers, arguments, &produced_outputs)?;
 		if arguments.is_some() {
 			let files = test_data
 				.get(&target.name)
@@ -30,6 +34,9 @@ pub fn lower(
 			declaration.data.extend(files.map(std::path::PathBuf::from));
 		}
 		declarations.push(declaration);
+	}
+	for rule in custom {
+		declarations.push(lower_custom(rule)?);
 	}
 	Ok(declarations)
 }
@@ -46,6 +53,9 @@ fn executable_tests(project: &Project) -> Result<HashMap<&str, Vec<String>>, For
 		};
 
 		let command = test.command.first().map(String::as_str).unwrap_or_default();
+		if command == forge_cmake::custom::CMAKE_COMMAND {
+			continue;
+		}
 		let executable = project
 			.target(command)
 			.filter(|target| target.kind == TargetKind::Executable && !target.imported)
@@ -82,6 +92,7 @@ fn lower_target(
 	package: &str,
 	headers: &mut HeaderIndex,
 	test_arguments: Option<&Vec<String>>,
+	produced_outputs: &[String],
 ) -> Result<TargetDecl, ForgeDiagnostic> {
 	let kind = match target.kind {
 		TargetKind::Static | TargetKind::Object => DeclKind::Library,
@@ -153,7 +164,13 @@ fn lower_target(
 	}
 	if kind != DeclKind::Library {
 		builder.string_list("system_libs", target.system_libs.clone())?;
-		builder.string_list("link_flags", target.link_options.clone())?;
+		let (produced, flags): (Vec<String>, Vec<String>) = relocate(&target.link_options)
+			.into_iter()
+			.partition(|flag| produced_outputs.iter().any(|output| output == flag));
+		builder.string_list("link_flags", flags)?;
+		if !produced.is_empty() {
+			builder.metadata(produced_archives(&produced))?;
+		}
 	}
 	if let Some(standard) = &target.standard {
 		builder.string("standard", standard.clone())?;
@@ -258,4 +275,53 @@ impl<'a> HeaderIndex<'a> {
 		self.recursive.insert(directory.to_string(), found.clone());
 		found
 	}
+}
+
+fn lower_custom(rule: &CustomRule) -> Result<TargetDecl, ForgeDiagnostic> {
+	let mut builder = FieldsBuilder::new(DeclKind::Rule, rule.name.clone())?;
+	let (command, mut args) = match &rule.runner {
+		Runner::CmakeScript => {
+			let executable = std::env::current_exe().map_err(|error| {
+				ForgeDiagnostic::error(
+					codes::script::CMAKE_ERROR,
+					format!("cannot locate the forge executable to run a CMake script: {error}"),
+				)
+			})?;
+			(executable.to_string_lossy().into_owned(), vec!["cmake-script".to_string()])
+		}
+		Runner::Program(program) => (program.clone(), Vec::new()),
+	};
+	args.extend(rule.args.iter().cloned());
+
+	builder.string("command", command)?;
+	builder.string_list("args", args)?;
+	builder.string_list("inputs", rule.inputs.clone())?;
+	if rule.test {
+		builder.boolean("test", true)?;
+	}
+	for output in &rule.outputs {
+		builder.output(output.clone(), false)?;
+	}
+	for (path, content) in &rule.writes {
+		builder.write(path.clone(), content.clone())?;
+	}
+	for dependency in &rule.deps {
+		builder.dependency(dependency.clone(), forge_core::DependencyEdge::Hard)?;
+	}
+	builder.finish()
+}
+
+fn produced_archives(paths: &[String]) -> toml::Table {
+	let mut archives = toml::Table::new();
+	for (index, path) in paths.iter().enumerate() {
+		let mut entry = toml::Table::new();
+		entry.insert("lib".to_string(), toml::Value::String(path.clone()));
+		archives.insert(format!("produced_{index}"), toml::Value::Table(entry));
+	}
+
+	let mut c = toml::Table::new();
+	c.insert("static".to_string(), toml::Value::Table(archives));
+	let mut metadata = toml::Table::new();
+	metadata.insert("c".to_string(), toml::Value::Table(c));
+	metadata
 }

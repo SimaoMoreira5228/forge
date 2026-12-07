@@ -63,6 +63,7 @@ struct Planner<'a> {
 	dag: ActionDag,
 	producer_of: BTreeMap<PathBuf, usize>,
 	archive_of: BTreeMap<String, PathBuf>,
+	product_of: BTreeMap<String, PathBuf>,
 	last_action_of: BTreeMap<String, usize>,
 	plans: BTreeMap<String, CellPlan>,
 	trace: PlanTrace,
@@ -79,6 +80,7 @@ pub(crate) fn build_traced_action_dag(ctx: &PlanContext<'_>) -> Result<(ActionDa
 		dag: ActionDag::default(),
 		producer_of: BTreeMap::new(),
 		archive_of: BTreeMap::new(),
+		product_of: BTreeMap::new(),
 		last_action_of: BTreeMap::new(),
 		plans: BTreeMap::new(),
 		trace: PlanTrace::default(),
@@ -344,6 +346,25 @@ impl<'a> Planner<'a> {
 		};
 		let toolchain = decl.compiler.as_deref().and_then(|name| self.ctx.toolchains.get(name));
 		let toolchain_id = toolchain.map(tool_id);
+		let artifacts: BTreeMap<String, String> = self.collect_products(id).into_iter().collect();
+		let mut execution_deps: Vec<PathBuf> = Vec::new();
+		let mut resolve = |text: &str| -> Result<String, ForgeDiagnostic> {
+			let substituted = crate::build::artifacts::substitute(text, &artifacts).map_err(|message| {
+				ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("rule `{label}`: {message}"))
+			})?;
+			for name in &substituted.used {
+				execution_deps.push(PathBuf::from(&artifacts[name]));
+			}
+			Ok(substituted.text)
+		};
+		let args = decl.args.iter().map(|arg| resolve(arg)).collect::<Result<Vec<_>, _>>()?;
+		let writes = decl
+			.writes
+			.iter()
+			.map(|(path, content)| Ok((resolve(path)?, resolve(content)?)))
+			.collect::<Result<BTreeMap<_, _>, ForgeDiagnostic>>()?;
+		execution_deps.sort();
+		execution_deps.dedup();
 		let worker = match &decl.worker {
 			Some(variant) => Some(self.worker_binding(&label, variant, toolchain)?),
 			None => None,
@@ -367,14 +388,14 @@ impl<'a> Planner<'a> {
 			component: label,
 			configuration: self.ctx.graph.component(id).configuration,
 			command,
-			args: decl.args.clone(),
+			args,
 			inputs: decl.resolved_inputs.clone(),
-			execution_deps: Vec::new(),
+			execution_deps,
 			staged_inputs: Vec::new(),
 			depfile: None,
 			outputs,
 			workdir: None,
-			is_test: false,
+			is_test: decl.run_as_test,
 			stdout: None,
 			compile_command: None,
 			environment_files: Vec::new(),
@@ -383,7 +404,7 @@ impl<'a> Planner<'a> {
 			toolchain_ids: Vec::new(),
 			toolchain_id,
 			worker,
-			writes: BTreeMap::new(),
+			writes,
 		});
 		Ok(())
 	}
@@ -651,6 +672,9 @@ impl<'a> Planner<'a> {
 			self.emit(spec);
 		}
 
+		if let Some(product) = &archive_path {
+			self.product_of.insert(label.clone(), product.clone());
+		}
 		if kind == "library" {
 			let Some(archive) = archive_path else {
 				return Err(ForgeDiagnostic::error(
@@ -661,6 +685,17 @@ impl<'a> Planner<'a> {
 			self.archive_of.insert(label, archive);
 		}
 		Ok(())
+	}
+
+	fn collect_products(&self, id: ComponentId) -> Vec<(String, String)> {
+		let mut products = Vec::new();
+		for dep in self.ctx.graph.transitive_dependencies(id) {
+			let dep_label = self.ctx.graph.component(dep).label.clone();
+			if let Some(path) = self.product_of.get(&dep_label.to_string()) {
+				products.push((dep_label.name().to_string(), path.to_string_lossy().into_owned()));
+			}
+		}
+		products
 	}
 
 	fn collect_dep_artifacts(&self, id: ComponentId) -> Vec<(String, String)> {

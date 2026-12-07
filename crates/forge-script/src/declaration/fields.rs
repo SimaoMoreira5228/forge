@@ -73,6 +73,30 @@ impl FieldsBuilder {
 		Ok(())
 	}
 
+	pub fn boolean(&mut self, key: &str, value: bool) -> Result<(), ForgeDiagnostic> {
+		self.check(key)?;
+		self.decl.fields_set.insert(key.to_string());
+		match key {
+			"test" => self.decl.run_as_test = value,
+			_ => unreachable!("boolean on unexpected key"),
+		}
+		Ok(())
+	}
+
+	pub fn output(&mut self, path: String, is_directory: bool) -> Result<(), ForgeDiagnostic> {
+		self.check("outputs")?;
+		self.decl.fields_set.insert("outputs".into());
+		self.decl.outputs.push((PathBuf::from(path), is_directory));
+		Ok(())
+	}
+
+	pub fn write(&mut self, path: String, content: String) -> Result<(), ForgeDiagnostic> {
+		self.check("writes")?;
+		self.decl.fields_set.insert("writes".into());
+		self.decl.writes.insert(path, content);
+		Ok(())
+	}
+
 	pub fn dependency(&mut self, label: String, edge: forge_core::DependencyEdge) -> Result<(), ForgeDiagnostic> {
 		self.check("deps")?;
 		self.decl.fields_set.insert("deps".into());

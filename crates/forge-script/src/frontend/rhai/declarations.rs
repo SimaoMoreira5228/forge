@@ -222,6 +222,15 @@ fn apply_dynamic(builder: &mut FieldsBuilder, key: &str, value: &Dynamic) -> Res
 		}
 	}
 	if let Some(map) = value.clone().try_cast::<Map>() {
+		if key == "writes" {
+			for (path, content) in map {
+				let text = content
+					.into_string()
+					.map_err(|_| ForgeDiagnostic::error(103, format!("`writes` entry `{path}` must be a string")))?;
+				builder.write(path.to_string(), text)?;
+			}
+			return Ok(());
+		}
 		if key == "source_flags" {
 			for (source, flags) in map {
 				let list = flags.try_cast::<rhai::Array>().ok_or_else(|| {
@@ -306,7 +315,10 @@ fn apply_dynamic(builder: &mut FieldsBuilder, key: &str, value: &Dynamic) -> Res
 		return builder.integer(key, value.as_int().expect("checked int"));
 	}
 	if value.is_bool() {
-		return Err(ForgeDiagnostic::error(103, format!("field `{key}` does not take booleans")));
+		if key != "test" {
+			return Err(ForgeDiagnostic::error(103, format!("field `{key}` does not take booleans")));
+		}
+		return builder.boolean(key, value.as_bool().expect("checked bool"));
 	}
 	if let Ok(text) = value.clone().into_string() {
 		if key == "outputs" {

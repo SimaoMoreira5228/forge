@@ -89,7 +89,7 @@ fn unsupported_commands_fail_with_the_command_and_its_location() {
 	let (ok, log) = run_forge(&dir, &["build"]);
 	assert!(!ok, "{log}");
 	let text = diagnostic_text(&log);
-	assert!(text.contains("`execute_process` is not supported"), "{text}");
+	assert!(text.contains("execute_process runs programs at configure time"), "{text}");
 	assert!(text.contains("CMakeLists.txt"), "{text}");
 	std::fs::remove_dir_all(&dir).unwrap();
 }

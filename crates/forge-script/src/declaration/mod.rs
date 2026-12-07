@@ -101,6 +101,8 @@ impl TargetKind {
 				"command",
 				"compiler",
 				"args",
+				"writes",
+				"test",
 				"inputs",
 				"outputs",
 				"output_dir",
@@ -141,6 +143,8 @@ pub struct TargetDecl {
 	pub defines: Vec<String>,
 	pub flags: Vec<String>,
 	pub source_flags: std::collections::BTreeMap<String, Vec<String>>,
+	pub writes: std::collections::BTreeMap<String, String>,
+	pub run_as_test: bool,
 	pub compiler: Option<String>,
 	pub standard: Option<String>,
 	pub system_libs: Vec<String>,
@@ -183,6 +187,12 @@ impl TargetDecl {
 		}
 		if set("defines") {
 			self.defines = overlay.defines.clone();
+		}
+		if set("test") {
+			self.run_as_test = overlay.run_as_test;
+		}
+		if set("writes") {
+			self.writes = overlay.writes.clone();
 		}
 		if set("source_flags") {
 			self.source_flags = overlay.source_flags.clone();
@@ -272,6 +282,8 @@ impl TargetDecl {
 			defines: vec![],
 			flags: vec![],
 			source_flags: Default::default(),
+			writes: Default::default(),
+			run_as_test: false,
 			compiler: None,
 			standard: None,
 			system_libs: vec![],

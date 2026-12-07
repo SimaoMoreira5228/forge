@@ -109,6 +109,18 @@ fn apply_field(
 			.map_err(|e| ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("invalid metadata: {e}")))?;
 		return builder.metadata(metadata);
 	}
+	if key == "writes" {
+		let table = value.as_table_like().ok_or_else(|| {
+			ForgeDiagnostic::error(codes::script::WRONG_TYPE, "field `writes` expects a table of path to content")
+		})?;
+		for (path, item) in table.iter() {
+			let content = item.as_str().ok_or_else(|| {
+				ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("`writes` entry `{path}` expects a string"))
+			})?;
+			builder.write(path.to_string(), content.to_string())?;
+		}
+		return Ok(());
+	}
 	if key == "source_flags" {
 		let table = value.as_table_like().ok_or_else(|| {
 			ForgeDiagnostic::error(
@@ -218,8 +230,11 @@ fn apply_scalar(builder: &mut FieldsBuilder, key: &str, value: &Value) -> Result
 	if let Some(n) = value.as_integer() {
 		return builder.integer(key, n);
 	}
-	if value.is_bool() {
-		return Err(ForgeDiagnostic::error(103, format!("field `{key}` does not take booleans")));
+	if let Some(flag) = value.as_bool() {
+		if key != "test" {
+			return Err(ForgeDiagnostic::error(103, format!("field `{key}` does not take booleans")));
+		}
+		return builder.boolean(key, flag);
 	}
 	Err(ForgeDiagnostic::error(
 		103,

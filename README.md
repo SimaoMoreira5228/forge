@@ -79,7 +79,7 @@ MY_OPTION = false
 my_tests = ["tests"]
 ```
 
-Forge evaluates the CMake language itself, resolves PUBLIC/PRIVATE/INTERFACE usage requirements and lowers static libraries, executables and tests to its C/C++ cell. `FetchContent` downloads must be pinned with a SHA256 hash and are cached by content. Anything outside the supported subset fails with the command and its source location. Custom commands, `file(GENERATE)`, shared libraries and install rules are not supported yet.
+Forge evaluates the CMake language itself, resolves PUBLIC/PRIVATE/INTERFACE usage requirements and lowers static libraries, executables and tests to its C/C++ cell. `FetchContent` downloads must be pinned with a SHA256 hash and are cached by content. Anything outside the supported subset fails with the command and its source location. `add_custom_command(OUTPUT ...)` steps that run `cmake -P` scripts, `file(GENERATE)` and tests that run `cmake -P` are supported and executed by forge itself (`forge cmake-script`), so no `cmake` binary is needed. Shared libraries, `cmake -E`, post-build hooks and install rules are not supported yet.
 
 ## Commands you'll use
 
