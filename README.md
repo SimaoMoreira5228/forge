@@ -61,6 +61,26 @@ That toolchain path assumes a Linux machine with GCC installed under `/usr`. You
 
 Use `FORGE.rhai` when a build needs loops, conditions, or custom actions. The language rules themselves live in Rhai cells too. The engine handles the graph, execution, and storage, while the cells decide how to invoke compilers and linkers.
 
+## CMake projects
+
+Forge can build C and C++ projects from their `CMakeLists.txt` without running `cmake`. Enable the frontend in `FORGE_ROOT`:
+
+```toml
+[discovery]
+frontends = ["cmake"]
+
+[frontend.cmake]
+probe_mode = "host"
+
+[frontend.cmake.cache]
+MY_OPTION = false
+
+[frontend.cmake.test_data]
+my_tests = ["tests"]
+```
+
+Forge evaluates the CMake language itself, resolves PUBLIC/PRIVATE/INTERFACE usage requirements and lowers static libraries, executables and tests to its C/C++ cell. `FetchContent` downloads must be pinned with a SHA256 hash and are cached by content. Anything outside the supported subset fails with the command and its source location. Custom commands, `file(GENERATE)`, shared libraries and install rules are not supported yet.
+
 ## Commands you'll use
 
 ```sh
