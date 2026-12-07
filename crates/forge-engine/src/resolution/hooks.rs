@@ -159,6 +159,7 @@ fn describe(selection: &Selection) -> String {
 mod tests {
 	use std::io::{Read, Write};
 	use std::net::TcpListener;
+	use std::sync::atomic::{AtomicUsize, Ordering};
 	use std::time::Duration;
 
 	use forge_script::workspace::ResolutionLimits;
@@ -216,7 +217,9 @@ dependency_require("demo", "1.0.0", "2.0.0");
 	}
 
 	fn store_named(name: &str) -> crate::store::Store {
-		let root = std::env::temp_dir().join(format!("forge-hooks-{name}-{}", std::process::id()));
+		static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+		let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+		let root = std::env::temp_dir().join(format!("forge-hooks-{name}-{}-{sequence}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&root);
 		crate::store::Store::at(&root)
 	}

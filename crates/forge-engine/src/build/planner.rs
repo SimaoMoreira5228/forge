@@ -7,14 +7,14 @@ use forge_core::{
 };
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use forge_script::TargetDecl;
+use forge_script::cells::standard::StdCells;
 use forge_script::cells::{
 	ActionDecl, CellHooks, CellPlan, CellSession, ComponentView, FetchedSource, ProfileView, WorkspaceHooks, lower, plan,
 };
 use trace::{Observation, PlanTrace, digest_list, digest_text};
 
-use crate::store::hasher;
+use super::artifacts::{artifact_path, lib_path};
 use crate::toolchain::ResolvedToolchain;
-use forge_script::cells::standard::StdCells;
 
 #[derive(Debug, Default)]
 pub struct ActionDag {
@@ -100,6 +100,11 @@ pub(crate) fn build_traced_action_dag(ctx: &PlanContext<'_>) -> Result<(ActionDa
 	planner.adopt_component_inputs();
 	planner.link_execution_edges()?;
 	planner.validate_action_dag()?;
+
+	if std::env::var_os("FORGE_PLAN_STATS").is_some() {
+		super::progress::report_plan_stats(&planner.dag);
+	}
+
 	let observations = planner.trace.finish();
 
 	Ok((planner.dag, observations))
@@ -326,89 +331,6 @@ impl<'a> Planner<'a> {
 		})
 	}
 
-	fn plan_rule(&mut self, id: ComponentId) -> Result<(), ForgeDiagnostic> {
-		let label = self.ctx.graph.component(id).label.to_string();
-		let decl = self.decl_for(id)?.clone();
-		if decl.command.as_deref().is_none_or(str::is_empty) {
-			return Err(ForgeDiagnostic::error(
-				codes::script::WRONG_TYPE,
-				format!("rule `{label}` has no command"),
-			));
-		}
-		let command = decl.command.expect("checked above");
-		let command = if Path::new(&command)
-			.parent()
-			.is_some_and(|parent| !parent.as_os_str().is_empty())
-		{
-			command
-		} else {
-			crate::toolchain::resolve_tool_reference(self.ctx.toolchains, &command)?
-		};
-		let toolchain = decl.compiler.as_deref().and_then(|name| self.ctx.toolchains.get(name));
-		let toolchain_id = toolchain.map(tool_id);
-		let artifacts: BTreeMap<String, String> = self.collect_products(id).into_iter().collect();
-		let mut execution_deps: Vec<PathBuf> = Vec::new();
-		let mut resolve = |text: &str| -> Result<String, ForgeDiagnostic> {
-			let substituted = crate::build::artifacts::substitute(text, &artifacts).map_err(|message| {
-				ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("rule `{label}`: {message}"))
-			})?;
-			for name in &substituted.used {
-				execution_deps.push(PathBuf::from(&artifacts[name]));
-			}
-			Ok(substituted.text)
-		};
-		let args = decl.args.iter().map(|arg| resolve(arg)).collect::<Result<Vec<_>, _>>()?;
-		let writes = decl
-			.writes
-			.iter()
-			.map(|(path, content)| Ok((resolve(path)?, resolve(content)?)))
-			.collect::<Result<BTreeMap<_, _>, ForgeDiagnostic>>()?;
-		execution_deps.sort();
-		execution_deps.dedup();
-		let worker = match &decl.worker {
-			Some(variant) => Some(self.worker_binding(&label, variant, toolchain)?),
-			None => None,
-		};
-		let outputs = match &decl.output_dir {
-			Some(dir) => vec![OutputDeclaration {
-				path: PathBuf::from(dir),
-				kind: OutputKind::Directory,
-			}],
-			None => decl
-				.outputs
-				.iter()
-				.map(|(path, is_dir)| OutputDeclaration {
-					path: path.clone(),
-					kind: if *is_dir { OutputKind::Directory } else { OutputKind::File },
-				})
-				.collect(),
-		};
-		self.emit(ActionSpec {
-			name: format!("rule {label}"),
-			component: label,
-			configuration: self.ctx.graph.component(id).configuration,
-			command,
-			args,
-			inputs: decl.resolved_inputs.clone(),
-			execution_deps,
-			staged_inputs: Vec::new(),
-			depfile: None,
-			outputs,
-			workdir: None,
-			is_test: decl.run_as_test,
-			stdout: None,
-			compile_command: None,
-			environment_files: Vec::new(),
-			argument_files: Vec::new(),
-			env: decl.env.clone(),
-			toolchain_ids: Vec::new(),
-			toolchain_id,
-			worker,
-			writes,
-		});
-		Ok(())
-	}
-
 	fn plan_component(
 		&mut self,
 		id: ComponentId,
@@ -450,12 +372,16 @@ impl<'a> Planner<'a> {
 		} else {
 			self.transitive_archives(id)
 		};
-		for &dep in self.ctx.graph.transitive_dependencies(id).iter() {
+		for dep in self.ctx.graph.transitive_blocking_dependencies(id) {
 			hdrs.extend(self.ctx.graph.component(dep).headers.iter().map(|p| path_string(p)));
 			if let Ok(dep_decl) = self.decl_for(dep) {
 				includes.extend(dep_decl.includes.iter().cloned());
 			}
 		}
+		hdrs.sort();
+		hdrs.dedup();
+		includes.sort();
+		includes.dedup();
 
 		let profile_name = self.ctx.profile.name.clone();
 		let artifact_profile_name = profile_name.clone();
@@ -535,6 +461,32 @@ impl<'a> Planner<'a> {
 		session.platform_abi = platform.abi.clone().unwrap_or_default();
 		let cell_plan = self.plan_cell(&language, script, &session)?;
 
+		let products: BTreeMap<String, String> = self.collect_products(id).into_iter().collect();
+		let resolve_all = |values: &[String]| -> Result<Vec<String>, ForgeDiagnostic> {
+			let mut resolved = Vec::with_capacity(values.len());
+
+			for value in values {
+				let substituted = crate::build::artifacts::substitute(value, &products)
+					.map_err(|message| ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("`{label}`: {message}")))?;
+				resolved.push(substituted.text);
+			}
+
+			Ok(resolved)
+		};
+
+		let mut source_flags = decl.source_flags.clone();
+		for flags in source_flags.values_mut() {
+			*flags = resolve_all(flags)?;
+		}
+
+		let defines = resolve_all(&decl.defines)?;
+		let flags = resolve_all(&decl.flags)?;
+		let run_args = resolve_all(&decl.args)?;
+
+		let data_paths: Vec<String> = decl.data.iter().map(|path| path_string(path)).collect();
+		let data = resolve_all(&data_paths)?;
+		let link_flags = resolve_all(&decl.link_flags)?;
+
 		let view = ComponentView {
 			metadata: decl.metadata.clone(),
 			session,
@@ -545,16 +497,16 @@ impl<'a> Planner<'a> {
 			srcs: component.sources.iter().map(|p| path_string(p)).collect(),
 			hdrs,
 			includes,
-			defines: decl.defines.clone(),
-			flags: decl.flags.clone(),
-			source_flags: decl.source_flags.clone(),
+			defines,
+			flags,
+			source_flags,
 			standard: decl
 				.standard
 				.clone()
 				.or_else(|| self.ctx.cells.standard_for(&language).map(|s| s.to_string())),
 			system_libs: decl.system_libs.clone(),
-			run_args: decl.args.clone(),
-			data: decl.data.iter().map(|p| path_string(p)).collect(),
+			run_args,
+			data,
 			env: decl.env.clone(),
 			dep_archives: dep_archives.iter().map(|p: &PathBuf| path_string(p)).collect(),
 			dep_artifacts,
@@ -562,7 +514,7 @@ impl<'a> Planner<'a> {
 				Some(spec) => crate::toolchain::resolve_tool_reference(self.ctx.toolchains, spec)?,
 				None => String::new(),
 			},
-			link_flags: decl.link_flags.clone(),
+			link_flags,
 		};
 
 		let actions = lower(script, &cell_plan, &view, hooks)?;
@@ -700,7 +652,7 @@ impl<'a> Planner<'a> {
 
 	fn collect_dep_artifacts(&self, id: ComponentId) -> Vec<(String, String)> {
 		let mut artifacts = Vec::new();
-		for dep in self.ctx.graph.transitive_dependencies(id) {
+		for dep in self.ctx.graph.transitive_blocking_dependencies(id) {
 			let dep_label = self.ctx.graph.component(dep).label.clone();
 			let label = dep_label.to_string();
 			if let Some(path) = self.archive_of.get(&label) {
@@ -711,7 +663,7 @@ impl<'a> Planner<'a> {
 	}
 
 	fn transitive_archives(&self, id: ComponentId) -> Vec<PathBuf> {
-		let reachable = self.ctx.graph.transitive_dependencies(id);
+		let reachable = self.ctx.graph.transitive_blocking_dependencies(id);
 		let ordered: Vec<ComponentId> = match self.ctx.graph.topological_order() {
 			Ok(order) => order.into_iter().rev().filter(|dep| reachable.contains(dep)).collect(),
 			Err(_) => reachable.iter().copied().collect(),
@@ -769,30 +721,7 @@ fn tool_id(tool: &ResolvedToolchain) -> String {
 	tool.id()
 }
 
-fn lib_path(profile: &str, package: &str, filename: &str) -> PathBuf {
-	PathBuf::from(if package.is_empty() {
-		format!("forge-out/lib/{profile}/{filename}")
-	} else {
-		format!("forge-out/lib/{profile}/{package}/{filename}")
-	})
-}
-
-fn artifact_path(source: &Path, profile: &str, namespace: &str, category: &str) -> Result<String, String> {
-	let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("src");
-	if source.to_string_lossy().contains('\\') {
-		return Err(format!(
-			"artifact_path requires a workspace-relative source path, got {source:?}"
-		));
-	}
-	for fragment in [profile, namespace, category, stem] {
-		if fragment.is_empty() || matches!(fragment, "." | "..") || fragment.contains(['/', '\\', ':', '\0']) {
-			return Err(format!("artifact_path requires single path components, got {fragment:?}"));
-		}
-	}
-	let suffix = hasher::hex(blake3::hash(source.to_string_lossy().as_bytes()).as_bytes())[..8].to_string();
-	Ok(format!("forge-out/{category}/{profile}/{namespace}_{stem}_{suffix}"))
-}
-
+mod rule;
 pub(crate) mod trace;
 
 #[cfg(test)]

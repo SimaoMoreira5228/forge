@@ -84,6 +84,26 @@ impl BuildGraph {
 		self.reachable(id, Direction::Outgoing)
 	}
 
+	pub fn transitive_blocking_dependencies(&self, id: ComponentId) -> BTreeSet<ComponentId> {
+		let mut seen = BTreeSet::new();
+		let mut stack = vec![id];
+
+		while let Some(node) = stack.pop() {
+			for edge in self.inner.edges_directed(node, Outgoing) {
+				if !edge.weight().blocks_execution() {
+					continue;
+				}
+
+				let target = edge.target();
+				if seen.insert(target) {
+					stack.push(target);
+				}
+			}
+		}
+
+		seen
+	}
+
 	pub fn transitive_dependents(&self, id: ComponentId) -> BTreeSet<ComponentId> {
 		self.reachable(id, Direction::Incoming)
 	}

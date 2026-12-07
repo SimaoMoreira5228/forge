@@ -101,6 +101,7 @@ impl TargetKind {
 				"command",
 				"compiler",
 				"args",
+				"artifacts",
 				"writes",
 				"test",
 				"inputs",
@@ -152,6 +153,7 @@ pub struct TargetDecl {
 	pub link_flags: Vec<String>,
 	pub command: Option<String>,
 	pub args: Vec<String>,
+	pub artifacts: Vec<String>,
 	pub inputs: Vec<SourceExpr>,
 	pub resolved_inputs: Vec<PathBuf>,
 	pub outputs: Vec<(PathBuf, bool)>,
@@ -223,6 +225,9 @@ impl TargetDecl {
 		}
 		if set("args") {
 			self.args = overlay.args.clone();
+		}
+		if set("artifacts") {
+			self.artifacts = overlay.artifacts.clone();
 		}
 		if set("inputs") {
 			self.inputs = overlay.inputs.clone();
@@ -299,6 +304,7 @@ impl TargetDecl {
 			metadata: toml::Table::new(),
 			timeout_secs: 60,
 			data: vec![],
+			artifacts: vec![],
 			worker: None,
 			fields_set: Default::default(),
 		}

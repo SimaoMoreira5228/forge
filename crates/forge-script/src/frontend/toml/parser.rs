@@ -282,6 +282,7 @@ const LIST_KEYS: &[&str] = &[
 	"link_flags",
 	"data",
 	"args",
+	"artifacts",
 ];
 
 fn expect_string(value: &Value, key: &str) -> Result<String, ForgeDiagnostic> {

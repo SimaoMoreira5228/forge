@@ -36,6 +36,9 @@ pub fn execute_dag<T: Send + Sync>(
 
 	rayon::scope(|scope| {
 		let workers = rayon::current_num_threads().min(dag.specs.len().max(1));
+		if std::env::var_os("FORGE_PLAN_STATS").is_some() {
+			eprintln!("scheduler workers: {workers}");
+		}
 		for _ in 0..workers {
 			scope.spawn(|_| {
 				loop {

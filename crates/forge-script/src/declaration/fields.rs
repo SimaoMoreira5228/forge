@@ -54,6 +54,7 @@ impl FieldsBuilder {
 			"compatible_with" => decl.compatible_with.extend(values),
 			"system_libs" => decl.system_libs.extend(values),
 			"link_flags" => decl.link_flags.extend(values),
+			"artifacts" => decl.artifacts.extend(values),
 			"args" | "data" => {
 				if key == "args" {
 					decl.args.extend(values)

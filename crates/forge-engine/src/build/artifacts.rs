@@ -1,4 +1,7 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::store::hasher;
 
 const OPEN: &str = "{artifact:";
 
@@ -30,6 +33,30 @@ pub fn substitute(text: &str, artifacts: &BTreeMap<String, String>) -> Result<Su
 	}
 	output.push_str(rest);
 	Ok(Substituted { text: output, used })
+}
+
+pub(crate) fn lib_path(profile: &str, package: &str, filename: &str) -> PathBuf {
+	PathBuf::from(if package.is_empty() {
+		format!("forge-out/lib/{profile}/{filename}")
+	} else {
+		format!("forge-out/lib/{profile}/{package}/{filename}")
+	})
+}
+
+pub(crate) fn artifact_path(source: &Path, profile: &str, namespace: &str, category: &str) -> Result<String, String> {
+	let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("src");
+	if source.to_string_lossy().contains('\\') {
+		return Err(format!(
+			"artifact_path requires a workspace-relative source path, got {source:?}"
+		));
+	}
+	for fragment in [profile, namespace, category, stem] {
+		if fragment.is_empty() || matches!(fragment, "." | "..") || fragment.contains(['/', '\\', ':', '\0']) {
+			return Err(format!("artifact_path requires single path components, got {fragment:?}"));
+		}
+	}
+	let suffix = hasher::hex(blake3::hash(source.to_string_lossy().as_bytes()).as_bytes())[..8].to_string();
+	Ok(format!("forge-out/{category}/{profile}/{namespace}_{stem}_{suffix}"))
 }
 
 #[cfg(test)]

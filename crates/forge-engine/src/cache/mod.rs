@@ -101,8 +101,8 @@ impl Cas {
 			let src = sandbox.join(rel);
 			let dst = dir.join(rel);
 			let hash = match kind {
-				OutputKind::File => hasher::hex(&copy_file(&src, &dst)?),
-				OutputKind::Directory => copy_tree(&src, &dst)?,
+				OutputKind::File => hasher::hex(&link_or_copy_file(&src, &dst)?),
+				OutputKind::Directory => link_or_copy_tree(&src, &dst)?,
 			};
 			recorded.push(StoredOutput {
 				path: rel.to_string_lossy().into_owned(),
@@ -204,6 +204,54 @@ struct StoredOutput {
 	hash: String,
 }
 
+fn link_or_copy_file(from: &Path, to: &Path) -> Result<[u8; 32], ForgeDiagnostic> {
+	if to.exists() {
+		fs::remove_file(to).map_err(|e| ForgeDiagnostic::io(to, e))?;
+	}
+
+	if let Some(parent) = to.parent() {
+		fs::create_dir_all(parent).map_err(|e| ForgeDiagnostic::io(parent, e))?;
+	}
+
+	if fs::hard_link(from, to).is_ok() {
+		return hasher::hash_file(to).map_err(|e| ForgeDiagnostic::io(to, e));
+	}
+
+	copy_file(from, to)
+}
+
+fn link_or_copy_tree(from: &Path, to: &Path) -> Result<String, ForgeDiagnostic> {
+	if !from.is_dir() {
+		return Err(ForgeDiagnostic::error(
+			codes::hermetic::HERMETIC_VIOLATION,
+			format!("expected output directory `{}` was not produced", from.display()),
+		));
+	}
+
+	fs::create_dir_all(to).map_err(|e| ForgeDiagnostic::io(to, e))?;
+
+	let mut hasher = blake3::Hasher::new();
+	for file in files_under(from) {
+		let relative = file.strip_prefix(from).unwrap_or(&file);
+		hasher.update(relative.to_string_lossy().as_bytes());
+		hasher.update(&[0]);
+		hasher.update(&link_or_copy_file(&file, &to.join(relative))?);
+	}
+
+	Ok(hasher::hex(hasher.finalize().as_bytes()))
+}
+
+fn files_under(root: &Path) -> Vec<PathBuf> {
+	let mut files: Vec<PathBuf> = walkdir::WalkDir::new(root)
+		.into_iter()
+		.filter_map(Result::ok)
+		.filter(|entry| entry.file_type().is_file())
+		.map(|entry| entry.path().to_path_buf())
+		.collect();
+	files.sort();
+	files
+}
+
 fn copy_file(from: &Path, to: &Path) -> Result<[u8; 32], ForgeDiagnostic> {
 	if !from.exists() {
 		return Err(ForgeDiagnostic::error(
@@ -211,56 +259,41 @@ fn copy_file(from: &Path, to: &Path) -> Result<[u8; 32], ForgeDiagnostic> {
 			format!("expected output `{}` was not produced", from.display()),
 		));
 	}
+
 	if let Some(parent) = to.parent() {
 		fs::create_dir_all(parent).map_err(|e| ForgeDiagnostic::io(parent, e))?;
 	}
+
 	let mut reader = fs::File::open(from).map_err(|e| ForgeDiagnostic::io(from, e))?;
 	let mut writer = fs::File::create(to).map_err(|e| ForgeDiagnostic::io(to, e))?;
 	let mut hasher = blake3::Hasher::new();
 	let mut buffer = vec![0u8; 128 * 1024];
+
 	loop {
 		let read = std::io::Read::read(&mut reader, &mut buffer).map_err(|e| ForgeDiagnostic::io(from, e))?;
 		if read == 0 {
 			break;
 		}
+
 		hasher.update(&buffer[..read]);
 		std::io::Write::write_all(&mut writer, &buffer[..read]).map_err(|e| ForgeDiagnostic::io(to, e))?;
 	}
+
 	drop(writer);
+
 	let mode = reader.metadata().map_err(|e| ForgeDiagnostic::io(from, e))?.permissions();
 	fs::set_permissions(to, mode).map_err(|e| ForgeDiagnostic::io(to, e))?;
+
 	Ok(*hasher.finalize().as_bytes())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<String, ForgeDiagnostic> {
-	if !from.is_dir() {
-		return Err(ForgeDiagnostic::error(
-			codes::hermetic::HERMETIC_VIOLATION,
-			format!("expected output directory `{}` was not produced", from.display()),
-		));
-	}
-	fs::create_dir_all(to).map_err(|e| ForgeDiagnostic::io(to, e))?;
-	let mut files: Vec<PathBuf> = walkdir::WalkDir::new(from)
-		.into_iter()
-		.filter_map(Result::ok)
-		.filter(|entry| entry.file_type().is_file())
-		.map(|entry| entry.path().to_path_buf())
-		.collect();
-	files.sort();
-	let mut hasher = blake3::Hasher::new();
-	for file in &files {
-		let rel = file.strip_prefix(from).unwrap_or(file);
-		hasher.update(rel.to_string_lossy().as_bytes());
-		hasher.update(&[0]);
-		hasher.update(&copy_file(file, &to.join(rel))?);
-	}
-	Ok(hasher::hex(hasher.finalize().as_bytes()))
-}
-
 fn link_tree(from: &Path, to: &Path) -> Result<(), ForgeDiagnostic> {
-	for entry in walkdir::WalkDir::new(from).into_iter().filter_map(Result::ok) {
-		let rel = entry.path().strip_prefix(from).unwrap_or(entry.path());
-		let target = to.join(rel);
+	let entries = walkdir::WalkDir::new(from).into_iter().filter_map(Result::ok);
+
+	for entry in entries {
+		let relative = entry.path().strip_prefix(from).unwrap_or(entry.path());
+		let target = to.join(relative);
+
 		if entry.file_type().is_dir() {
 			fs::create_dir_all(&target).map_err(|e| ForgeDiagnostic::io(&target, e))?;
 		} else if fs::hard_link(entry.path(), &target).is_err() {

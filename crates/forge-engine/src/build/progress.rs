@@ -4,6 +4,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use super::planner::ActionDag;
+
 pub struct Progress {
 	total: usize,
 	current: AtomicUsize,
@@ -82,4 +84,45 @@ impl Progress {
 			eprintln!("{message}");
 		}
 	}
+}
+
+pub(crate) fn report_plan_stats(dag: &ActionDag) {
+	let action_count = dag.specs.len();
+	let mut total_inputs = 0;
+	let mut largest = ("", 0);
+
+	for spec in &dag.specs {
+		let inputs = spec.inputs.len() + spec.execution_deps.len() + spec.staged_inputs.len();
+		total_inputs += inputs;
+
+		if inputs > largest.1 {
+			largest = (spec.name.as_str(), inputs);
+		}
+	}
+
+	let average_inputs = total_inputs as f64 / action_count.max(1) as f64;
+	let (largest_name, largest_inputs) = largest;
+
+	let mut levels = vec![0usize; action_count];
+	for index in 0..action_count {
+		let depth = dag.deps[index]
+			.iter()
+			.map(|dependency| levels[*dependency] + 1)
+			.max()
+			.unwrap_or(0);
+		levels[index] = depth;
+	}
+
+	let depth = levels.iter().copied().max().unwrap_or(0);
+	let mut widths = vec![0usize; depth + 1];
+	for level in &levels {
+		widths[*level] += 1;
+	}
+
+	let widest_level = widths.iter().copied().max().unwrap_or(0);
+	eprintln!(
+		"plan stats: {action_count} actions, {total_inputs} declared inputs, \
+		 average {average_inputs:.1}, largest {largest_name} ({largest_inputs}), \
+		 depth {depth}, widest level {widest_level}"
+	);
 }
