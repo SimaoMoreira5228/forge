@@ -1,0 +1,43 @@
+mod config;
+mod diagnostics;
+mod lower;
+
+use forge_diagnostics::ForgeDiagnostic;
+
+use super::{Frontend, FrontendContext, FrontendOutput, PackageOutput};
+use crate::discovery::PackageSource;
+
+pub struct CmakeFrontend;
+
+impl Frontend for CmakeFrontend {
+	fn name(&self) -> &'static str {
+		"cmake"
+	}
+
+	fn file_name(&self) -> &'static str {
+		"CMakeLists.txt"
+	}
+
+	fn load(
+		&self,
+		context: &FrontendContext,
+		source: &PackageSource,
+		_text: &str,
+	) -> Result<Vec<PackageOutput>, ForgeDiagnostic> {
+		let environment = config::environment(context.workspace, &source.package, context.configs.get("cmake"))?;
+		let project = forge_cmake::evaluate(&environment).map_err(diagnostics::to_diagnostic)?;
+		let resolved = forge_cmake::resolve_all(&project, &environment).map_err(diagnostics::to_diagnostic)?;
+		let targets = lower::lower(&project, &resolved, context.workspace, &source.package)?;
+
+		Ok(vec![PackageOutput {
+			package: source.package.clone(),
+			output: FrontendOutput {
+				targets,
+				dependencies: Vec::new(),
+				requirements: Vec::new(),
+				candidates: Vec::new(),
+				imported_lock: None,
+			},
+		}])
+	}
+}

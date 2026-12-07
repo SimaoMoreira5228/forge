@@ -11,6 +11,7 @@ license = "MIT"
 result_large_err = "allow"
 
 [workspace.dependencies]
+forge-cmake = { path = "crates/forge-cmake" }
 forge-core = { path = "crates/forge-core" }
 forge-diagnostics = { path = "crates/forge-diagnostics" }
 forge-engine = { path = "crates/forge-engine" }

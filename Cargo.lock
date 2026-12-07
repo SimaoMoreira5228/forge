@@ -511,6 +511,7 @@ dependencies = [
 name = "forge-script"
 version = "0.2.0"
 dependencies = [
+ "forge-cmake",
  "forge-core",
  "forge-diagnostics",
  "rhai",

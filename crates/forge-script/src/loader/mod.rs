@@ -9,6 +9,7 @@ use registration::register_components;
 pub use registration::{register_package, wire_dependencies};
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use forge_core::BuildGraph;
 use forge_core::label::Label;
@@ -29,34 +30,76 @@ pub struct LoadedWorkspace {
 	pub diagnostics: Vec<ForgeDiagnostic>,
 }
 
-pub fn load_workspace(
-	workspace: &std::path::Path,
-	packages: &[PackageSource],
-	platform: &forge_core::Platform,
-	declared_platforms: &std::collections::BTreeMap<String, forge_core::Platform>,
-	bootstrap: &[(String, String)],
-	cell_configs: &BTreeMap<String, toml::Table>,
-) -> LoadedWorkspace {
-	load_workspace_resolving(
-		workspace,
-		packages,
-		platform,
-		declared_platforms,
-		bootstrap,
-		cell_configs,
-		&crate::host::ResolutionContext::default(),
-	)
+pub struct LoadInputs<'a> {
+	pub workspace: &'a Path,
+	pub packages: &'a [PackageSource],
+	pub platform: &'a forge_core::Platform,
+	declared_platforms: Option<&'a BTreeMap<String, forge_core::Platform>>,
+	bootstrap: &'a [(String, String)],
+	cell_configs: Option<&'a BTreeMap<String, toml::Table>>,
+	frontend_configs: Option<&'a BTreeMap<String, toml::Table>>,
 }
 
-pub fn load_workspace_resolving(
-	workspace: &std::path::Path,
-	packages: &[PackageSource],
-	platform: &forge_core::Platform,
-	declared_platforms: &std::collections::BTreeMap<String, forge_core::Platform>,
-	bootstrap: &[(String, String)],
-	cell_configs: &BTreeMap<String, toml::Table>,
-	resolution: &crate::host::ResolutionContext,
-) -> LoadedWorkspace {
+static NO_PLATFORMS: BTreeMap<String, forge_core::Platform> = BTreeMap::new();
+static NO_CONFIGS: BTreeMap<String, toml::Table> = BTreeMap::new();
+
+impl<'a> LoadInputs<'a> {
+	pub fn new(workspace: &'a Path, packages: &'a [PackageSource], platform: &'a forge_core::Platform) -> Self {
+		Self {
+			workspace,
+			packages,
+			platform,
+			declared_platforms: None,
+			bootstrap: &[],
+			cell_configs: None,
+			frontend_configs: None,
+		}
+	}
+
+	pub fn platforms(mut self, platforms: &'a BTreeMap<String, forge_core::Platform>) -> Self {
+		self.declared_platforms = Some(platforms);
+		self
+	}
+
+	pub fn bootstrap(mut self, scripts: &'a [(String, String)]) -> Self {
+		self.bootstrap = scripts;
+		self
+	}
+
+	pub fn cells(mut self, configs: &'a BTreeMap<String, toml::Table>) -> Self {
+		self.cell_configs = Some(configs);
+		self
+	}
+
+	pub fn frontends(mut self, configs: &'a BTreeMap<String, toml::Table>) -> Self {
+		self.frontend_configs = Some(configs);
+		self
+	}
+
+	pub fn declared_platforms(&self) -> &BTreeMap<String, forge_core::Platform> {
+		self.declared_platforms.unwrap_or(&NO_PLATFORMS)
+	}
+
+	pub fn cell_configs(&self) -> &BTreeMap<String, toml::Table> {
+		self.cell_configs.unwrap_or(&NO_CONFIGS)
+	}
+
+	pub fn frontend_configs(&self) -> &BTreeMap<String, toml::Table> {
+		self.frontend_configs.unwrap_or(&NO_CONFIGS)
+	}
+}
+
+pub fn load_workspace(inputs: &LoadInputs) -> LoadedWorkspace {
+	load_workspace_resolving(inputs, &crate::host::ResolutionContext::default())
+}
+
+pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::ResolutionContext) -> LoadedWorkspace {
+	let workspace = inputs.workspace;
+	let packages = inputs.packages;
+	let platform = inputs.platform;
+	let declared_platforms = inputs.declared_platforms();
+	let bootstrap = inputs.bootstrap;
+	let cell_configs = inputs.cell_configs();
 	let mut graph = BuildGraph::new();
 	let mut files: Vec<(String, Vec<TargetDecl>)> = Vec::new();
 	let mut pending_wires: Vec<(String, Vec<TargetDecl>)> = Vec::new();
@@ -96,6 +139,7 @@ pub fn load_workspace_resolving(
 		workspace,
 		platform,
 		resolution,
+		configs: inputs.frontend_configs(),
 	};
 	for pkg in packages {
 		let text = match std::fs::read_to_string(&pkg.file) {

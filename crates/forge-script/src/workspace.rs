@@ -14,6 +14,7 @@ pub struct WorkspaceConfig {
 	pub platforms: BTreeMap<String, forge_core::Platform>,
 	pub std_patches: BTreeMap<String, PathBuf>,
 	pub cell: BTreeMap<String, toml::Table>,
+	pub frontend: BTreeMap<String, toml::Table>,
 	pub catalog_files: Vec<PathBuf>,
 	pub max_cache_bytes: Option<u64>,
 	pub target_platform: Option<String>,
@@ -89,6 +90,8 @@ impl WorkspaceConfig {
 			deps: Option<toml::Value>,
 			#[serde(default)]
 			cell: BTreeMap<String, toml::Table>,
+			#[serde(default)]
+			frontend: BTreeMap<String, toml::Table>,
 		}
 
 		#[derive(Deserialize, Default)]
@@ -396,6 +399,7 @@ impl WorkspaceConfig {
 		Ok(Self {
 			resolution,
 			cell: raw.cell,
+			frontend: raw.frontend,
 			std_patches,
 			catalog_files,
 			max_cache_bytes,

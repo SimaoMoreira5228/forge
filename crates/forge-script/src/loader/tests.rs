@@ -26,7 +26,7 @@ fn fixture(name: &str) -> PathBuf {
 fn graph_for(dir: &Path, active: &forge_core::Platform) -> BuildGraph {
 	let config = crate::workspace::WorkspaceConfig::load(dir).unwrap();
 	let packages = crate::discovery::discover_packages(dir, &config.discovery).unwrap();
-	let ws = load_workspace(dir, &packages, active, &BTreeMap::new(), &[], &config.cell);
+	let ws = load_workspace(&LoadInputs::new(dir, &packages, active).cells(&config.cell));
 	ws.graph
 }
 
@@ -57,12 +57,23 @@ fn resolution_context_reaches_bootstrap_and_packages() {
 	};
 	let platform = forge_core::Platform::host();
 	let platforms = BTreeMap::new();
-	let ws = load_workspace_resolving(&dir, &packages, &platform, &platforms, &scripts, &config.cell, &context);
+	let ws = load_workspace_resolving(
+		&LoadInputs::new(&dir, &packages, &platform)
+			.platforms(&platforms)
+			.bootstrap(&scripts)
+			.cells(&config.cell),
+		&context,
+	);
 	assert!(ws.diagnostics.is_empty(), "{:?}", ws.diagnostics);
 	assert!(ws.graph.get(&Label::new("", "bootstrap")).is_some());
 	assert!(ws.graph.get(&Label::new("", "package")).is_some());
 	assert!(context.requested.borrow().is_empty());
-	let ws = load_workspace(&dir, &packages, &platform, &platforms, &scripts, &config.cell);
+	let ws = load_workspace(
+		&LoadInputs::new(&dir, &packages, &platform)
+			.platforms(&platforms)
+			.bootstrap(&scripts)
+			.cells(&config.cell),
+	);
 	assert_eq!(ws.diagnostics.len(), 2);
 	assert!(ws.diagnostics.iter().all(|error| error.to_string().contains("not resolving")));
 	std::fs::remove_dir_all(dir).unwrap();
@@ -88,12 +99,9 @@ fn bootstrap_targets_use_cell_config_and_wire_root_declarations() {
 		diagnostics,
 		..
 	} = load_workspace(
-		&dir,
-		&packages,
-		&forge_core::Platform::host(),
-		&BTreeMap::new(),
-		&scripts,
-		&config.cell,
+		&LoadInputs::new(&dir, &packages, &forge_core::Platform::host())
+			.bootstrap(&scripts)
+			.cells(&config.cell),
 	);
 	assert!(diagnostics.is_empty(), "{diagnostics:?}");
 	assert!(imported_lock.is_none());
@@ -113,34 +121,17 @@ fn bootstrap_only_workspace_and_empty_package_discovery() {
 	assert!(packages.is_empty());
 	let scripts = vec![("demo".into(), r#"binary("boot", #{});"#.into())];
 	let ws = load_workspace(
-		&dir,
-		&packages,
-		&forge_core::Platform::host(),
-		&BTreeMap::new(),
-		&scripts,
-		&config.cell,
+		&LoadInputs::new(&dir, &packages, &forge_core::Platform::host())
+			.bootstrap(&scripts)
+			.cells(&config.cell),
 	);
 	assert!(ws.diagnostics.is_empty(), "{:?}", ws.diagnostics);
 	assert_eq!(ws.graph.node_count(), 1);
-	let ws = load_workspace(
-		&dir,
-		&packages,
-		&forge_core::Platform::host(),
-		&BTreeMap::new(),
-		&[],
-		&config.cell,
-	);
+	let ws = load_workspace(&LoadInputs::new(&dir, &packages, &forge_core::Platform::host()).cells(&config.cell));
 	assert!(ws.diagnostics.iter().any(|d| d.to_string().contains("no targets registered")));
 	std::fs::write(dir.join("FORGE.rhai"), "").unwrap();
 	let packages = crate::discovery::discover_packages(&dir, &config.discovery).unwrap();
-	let ws = load_workspace(
-		&dir,
-		&packages,
-		&forge_core::Platform::host(),
-		&BTreeMap::new(),
-		&[],
-		&config.cell,
-	);
+	let ws = load_workspace(&LoadInputs::new(&dir, &packages, &forge_core::Platform::host()).cells(&config.cell));
 	assert!(ws.diagnostics.is_empty(), "{:?}", ws.diagnostics);
 	std::fs::remove_dir_all(dir).unwrap();
 }
@@ -154,14 +145,7 @@ fn imported_authority_rejects_conflicts_package_claims_and_solver_inputs() {
 		imported_lock: authority,
 		diagnostics,
 		..
-	} = load_workspace(
-		&dir,
-		&[],
-		&forge_core::Platform::host(),
-		&BTreeMap::new(),
-		&[first.clone(), second],
-		&BTreeMap::new(),
-	);
+	} = load_workspace(&LoadInputs::new(&dir, &[], &forge_core::Platform::host()).bootstrap(&[first.clone(), second]));
 	assert_eq!(authority.as_deref(), Some("external.lock"));
 	assert!(
 		diagnostics
@@ -187,12 +171,7 @@ fn imported_authority_rejects_conflicts_package_claims_and_solver_inputs() {
 	] {
 		std::fs::write(&path, script).unwrap();
 		let LoadedWorkspace { diagnostics, .. } = load_workspace(
-			&dir,
-			&packages,
-			&forge_core::Platform::host(),
-			&BTreeMap::new(),
-			std::slice::from_ref(&first),
-			&BTreeMap::new(),
+			&LoadInputs::new(&dir, &packages, &forge_core::Platform::host()).bootstrap(std::slice::from_ref(&first)),
 		);
 		assert!(
 			diagnostics.iter().any(|d| d.to_string().contains(expected)),

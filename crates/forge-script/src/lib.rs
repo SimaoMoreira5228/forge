@@ -9,7 +9,7 @@ pub mod workspace;
 
 pub use declaration::{SourceExpr, TargetDecl, TargetKind, Value};
 pub use discovery::discover_packages;
-pub use loader::{DeclMap, load_workspace, register_package};
+pub use loader::{DeclMap, LoadInputs, load_workspace, register_package};
 pub use workspace::{ToolchainSelection, WorkspaceConfig};
 
 pub mod format;

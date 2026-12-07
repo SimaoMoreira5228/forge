@@ -1,0 +1,10 @@
+[project]
+name = "cmake-hello"
+
+[discovery]
+include = ["."]
+frontends = ["cmake"]
+
+[toolchains.gcc]
+from = "path"
+path = "/usr"

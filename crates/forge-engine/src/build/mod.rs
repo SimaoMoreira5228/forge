@@ -15,7 +15,7 @@ use forge_core::{ActionSpec, ComponentKind};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use forge_script::discover_packages;
 use forge_script::host::ResolutionContext;
-use forge_script::loader::{LoadedWorkspace, load_workspace_resolving};
+use forge_script::loader::{LoadInputs, LoadedWorkspace, load_workspace_resolving};
 
 use crate::build::planner::{ActionDag, PlanContext};
 use crate::build::schedule::execute_dag;
@@ -120,12 +120,11 @@ impl Engine {
 			imported_lock,
 			mut diagnostics,
 		} = load_workspace_resolving(
-			&self.workspace,
-			&packages,
-			&platform,
-			&config.platforms,
-			cells.workspace_scripts(),
-			&config.cell,
+			&LoadInputs::new(&self.workspace, &packages, &platform)
+				.platforms(&config.platforms)
+				.bootstrap(cells.workspace_scripts())
+				.cells(&config.cell)
+				.frontends(&config.frontend),
 			&resolution,
 		);
 

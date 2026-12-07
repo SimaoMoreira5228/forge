@@ -1,3 +1,4 @@
+pub mod cmake;
 pub mod rhai;
 pub mod toml;
 
@@ -8,6 +9,7 @@ use forge_diagnostics::ForgeDiagnostic;
 use crate::discovery::PackageSource;
 use crate::host::ResolutionContext;
 
+pub use cmake::CmakeFrontend;
 pub use rhai::RhaiFrontend;
 pub use toml::TomlFrontend;
 
@@ -26,6 +28,7 @@ pub struct FrontendContext<'a> {
 	pub workspace: &'a Path,
 	pub platform: &'a forge_core::Platform,
 	pub resolution: &'a ResolutionContext,
+	pub configs: &'a std::collections::BTreeMap<String, ::toml::Table>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,7 +54,7 @@ pub trait Frontend: Sync {
 	}
 }
 
-static FRONTENDS: [&dyn Frontend; 2] = [&TomlFrontend, &RhaiFrontend];
+static FRONTENDS: [&dyn Frontend; 3] = [&TomlFrontend, &RhaiFrontend, &CmakeFrontend];
 
 pub fn all() -> &'static [&'static dyn Frontend] {
 	&FRONTENDS

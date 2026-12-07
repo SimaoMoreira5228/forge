@@ -4,8 +4,8 @@ use forge_core::BuildGraph;
 use forge_core::label::Label;
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
+use super::LoadInputs;
 use crate::declaration::SourceExpr;
-use crate::discovery::PackageSource;
 use crate::glob;
 
 pub fn resolve_sources(
@@ -49,19 +49,16 @@ fn targets_generated_dir(pattern: &str, generated: &[DynamicDir]) -> bool {
 			.any(|d| literal == d.dir || literal.starts_with(&format!("{}/", d.dir)))
 }
 
-pub fn collect_generated_dirs(
-	workspace: &Path,
-	packages: &[PackageSource],
-	platform: &forge_core::Platform,
-) -> Vec<DynamicDir> {
+pub fn collect_generated_dirs(inputs: &LoadInputs) -> Vec<DynamicDir> {
 	let mut dirs = Vec::new();
 	let resolution = crate::host::ResolutionContext::default();
 	let context = crate::frontend::FrontendContext {
-		workspace,
-		platform,
+		workspace: inputs.workspace,
+		platform: inputs.platform,
 		resolution: &resolution,
+		configs: inputs.frontend_configs(),
 	};
-	for pkg in packages {
+	for pkg in inputs.packages {
 		let Ok(text) = std::fs::read_to_string(&pkg.file) else {
 			continue;
 		};

@@ -33,4 +33,6 @@ pub mod script {
 	pub const WRONG_TYPE: u16 = 103;
 	pub const BAD_EXPRESSION: u16 = 104;
 	pub const DUPLICATE_COMPONENT: u16 = 105;
+	pub const CMAKE_UNSUPPORTED: u16 = 106;
+	pub const CMAKE_ERROR: u16 = 107;
 }
