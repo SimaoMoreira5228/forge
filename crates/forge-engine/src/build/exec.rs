@@ -13,6 +13,8 @@ use crate::execution::worker::WorkerPool;
 use crate::store::hasher;
 use crate::toolchain::{ResolvedToolchain, ToolchainPaths};
 
+type PreciseKey = (String, BTreeMap<PathBuf, String>);
+
 pub(super) struct ExecContext<'a> {
 	pub(super) run_tests: bool,
 	pub(super) discovery: bool,
@@ -109,24 +111,29 @@ impl ExecContext<'_> {
 				.map(|(rel, _)| rel.clone())
 				.collect();
 			let digests = if stale_files.is_empty() {
-				self.cas.stored_output_digests(&key)?
+				Some(self.cas.stored_output_digests(&key)?)
 			} else {
 				self.cas.restore(&key, &stale_files, &self.workspace)?
 			};
-			for (rel, _) in &stale_files {
-				self.materialized.record(&self.workspace, rel, &key);
+
+			if let Some(digests) = digests {
+				for (rel, _) in &stale_files {
+					self.materialized.record(&self.workspace, rel, &key);
+				}
+				for rel in &stale_dirs {
+					self.materialized
+						.sync_dir(&self.cas.action_path(&key), &self.workspace, rel, &key)?;
+				}
+				self.db.record_action(&key, &spec.component, &spec.name);
+				self.db.mark_cache_hit(&key);
+				self.outcome.lock().cache_hits += 1;
+				self.record_proof(index, spec, &input_hashes, &key, &digests)?;
+				self.progress
+					.action_finished(&spec.name, true, Some(action_started.elapsed().as_millis()));
+				return Ok(());
 			}
-			for rel in &stale_dirs {
-				self.materialized
-					.sync_dir(&self.cas.action_path(&key), &self.workspace, rel, &key)?;
-			}
-			self.db.record_action(&key, &spec.component, &spec.name);
-			self.db.mark_cache_hit(&key);
-			self.outcome.lock().cache_hits += 1;
-			self.record_proof(index, spec, &input_hashes, &key, &digests)?;
-			self.progress
-				.action_finished(&spec.name, true, Some(action_started.elapsed().as_millis()));
-			return Ok(());
+
+			self.cas.evict(&key);
 		}
 
 		let sandbox = self.runner.prepare(&key, spec)?;
@@ -228,12 +235,7 @@ impl ExecContext<'_> {
 		Ok(())
 	}
 
-	fn precise_key(
-		&self,
-		spec: &ActionSpec,
-		key: &str,
-		sandbox: &Path,
-	) -> Result<Option<(String, BTreeMap<PathBuf, String>)>, ForgeDiagnostic> {
+	fn precise_key(&self, spec: &ActionSpec, key: &str, sandbox: &Path) -> Result<Option<PreciseKey>, ForgeDiagnostic> {
 		let Some(depfile) = &spec.depfile else {
 			return Ok(None);
 		};

@@ -2,13 +2,17 @@ pub mod db;
 pub mod materialized;
 pub mod registry;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use forge_core::OutputKind;
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
 use crate::store::hasher;
+
+static STORE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct Cas {
@@ -54,22 +58,92 @@ impl Cas {
 		cache_key: &str,
 		outputs: &[(std::path::PathBuf, OutputKind)],
 		workspace: &Path,
-	) -> Result<Vec<(String, String)>, ForgeDiagnostic> {
+	) -> Result<Option<Vec<(String, String)>>, ForgeDiagnostic> {
 		let dir = self.action_dir(cache_key);
+		let expected: BTreeMap<String, String> = self.stored_output_digests(cache_key)?.into_iter().collect();
+
 		for (rel, kind) in outputs {
 			let src = dir.join(rel);
 			let dst = workspace.join(rel);
-			match kind {
+			let actual = match kind {
 				OutputKind::File => {
-					crate::store::publish::publish_file(&src, &dst).map_err(|e| ForgeDiagnostic::io(&dst, e))?
+					crate::store::publish::publish_file(&src, &dst).map_err(|e| ForgeDiagnostic::io(&dst, e))?;
+					hasher::hex(&hasher::hash_file(&dst).map_err(|e| ForgeDiagnostic::io(&dst, e))?)
 				}
 				OutputKind::Directory => {
-					crate::store::publish::publish_tree(&src, &dst).map_err(|e| ForgeDiagnostic::io(&dst, e))?
+					crate::store::publish::publish_tree(&src, &dst).map_err(|e| ForgeDiagnostic::io(&dst, e))?;
+					String::new()
 				}
+			};
+
+			if let Some(want) = expected.get(&rel.to_string_lossy().into_owned())
+				&& !actual.is_empty()
+				&& &actual != want
+			{
+				let _ = fs::remove_dir_all(&dir);
+				return Ok(None);
 			}
 		}
+
 		touch_last_accessed(&dir);
-		self.stored_output_digests(cache_key)
+		Ok(Some(self.stored_output_digests(cache_key)?))
+	}
+
+	pub fn verify(&self, cache_key: &str) -> Result<Vec<String>, ForgeDiagnostic> {
+		let dir = self.action_dir(cache_key);
+		let manifest = self.stored_output_digests(cache_key)?;
+		let mut mismatches = Vec::new();
+
+		for (rel, expected) in manifest {
+			let path = dir.join(&rel);
+			let actual = if path.is_dir() {
+				hash_tree(&path)?
+			} else if path.is_file() {
+				hasher::hex(&hasher::hash_file(&path).map_err(|e| ForgeDiagnostic::io(&path, e))?)
+			} else {
+				mismatches.push(format!("{rel}: missing"));
+				continue;
+			};
+
+			if actual != expected {
+				mismatches.push(format!("{rel}: expected {expected}, found {actual}"));
+			}
+		}
+
+		Ok(mismatches)
+	}
+
+	pub fn verify_all(&self) -> Result<Vec<(String, Vec<String>)>, ForgeDiagnostic> {
+		let mut corrupt = Vec::new();
+		if !self.root.is_dir() {
+			return Ok(corrupt);
+		}
+
+		for entry in fs::read_dir(&self.root)
+			.map_err(|e| ForgeDiagnostic::io(&self.root, e))?
+			.flatten()
+		{
+			if !entry.file_type().map_err(|e| ForgeDiagnostic::io(&entry.path(), e))?.is_dir() {
+				continue;
+			}
+			let key = entry.file_name().to_string_lossy().into_owned();
+			if !entry.path().join("manifest.json").is_file() {
+				continue;
+			}
+			let mismatches = match self.verify(&key) {
+				Ok(mismatches) => mismatches,
+				Err(error) => vec![format!("unreadable manifest: {error}")],
+			};
+			if !mismatches.is_empty() {
+				corrupt.push((key, mismatches));
+			}
+		}
+
+		Ok(corrupt)
+	}
+
+	pub fn evict(&self, cache_key: &str) {
+		let _ = fs::remove_dir_all(self.action_dir(cache_key));
 	}
 
 	pub fn stored_output_digests(&self, cache_key: &str) -> Result<Vec<(String, String)>, ForgeDiagnostic> {
@@ -95,11 +169,14 @@ impl Cas {
 		sandbox: &Path,
 	) -> Result<Vec<(String, String)>, ForgeDiagnostic> {
 		let dir = self.action_dir(cache_key);
-		fs::create_dir_all(&dir).map_err(|e| ForgeDiagnostic::io(&dir, e))?;
+		let sequence = STORE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+		let temporary = dir.with_extension(format!("store-{}-{sequence}", std::process::id()));
+		let _ = fs::remove_dir_all(&temporary);
+		fs::create_dir_all(&temporary).map_err(|e| ForgeDiagnostic::io(&temporary, e))?;
 		let mut recorded = Vec::with_capacity(outputs.len());
 		for (rel, kind) in outputs {
 			let src = sandbox.join(rel);
-			let dst = dir.join(rel);
+			let dst = temporary.join(rel);
 			let hash = match kind {
 				OutputKind::File => hasher::hex(&link_or_copy_file(&src, &dst)?),
 				OutputKind::Directory => link_or_copy_tree(&src, &dst)?,
@@ -112,7 +189,16 @@ impl Cas {
 		let manifest = Manifest { outputs: recorded };
 		let bytes = serde_json::to_vec(&manifest)
 			.map_err(|e| ForgeDiagnostic::error(codes::hermetic::HERMETIC_VIOLATION, format!("manifest encode: {e}")))?;
-		std::fs::write(dir.join("manifest.json"), bytes).map_err(|e| ForgeDiagnostic::io(&dir.join("manifest.json"), e))?;
+		std::fs::write(temporary.join("manifest.json"), bytes)
+			.map_err(|e| ForgeDiagnostic::io(&temporary.join("manifest.json"), e))?;
+
+		if dir.exists() {
+			fs::remove_dir_all(&dir).map_err(|e| ForgeDiagnostic::io(&dir, e))?;
+		}
+		if let Some(parent) = dir.parent() {
+			fs::create_dir_all(parent).map_err(|e| ForgeDiagnostic::io(parent, e))?;
+		}
+		fs::rename(&temporary, &dir).map_err(|e| ForgeDiagnostic::io(&dir, e))?;
 		touch_last_accessed(&dir);
 		Ok(manifest
 			.outputs
@@ -241,6 +327,18 @@ fn link_or_copy_tree(from: &Path, to: &Path) -> Result<String, ForgeDiagnostic> 
 	Ok(hasher::hex(hasher.finalize().as_bytes()))
 }
 
+fn hash_tree(root: &Path) -> Result<String, ForgeDiagnostic> {
+	let mut hasher = blake3::Hasher::new();
+	for file in files_under(root) {
+		let relative = file.strip_prefix(root).unwrap_or(&file);
+		let hash = hasher::hash_file(&file).map_err(|e| ForgeDiagnostic::io(&file, e))?;
+		hasher.update(relative.to_string_lossy().as_bytes());
+		hasher.update(&[0]);
+		hasher.update(&hash);
+	}
+	Ok(hasher::hex(hasher.finalize().as_bytes()))
+}
+
 fn files_under(root: &Path) -> Vec<PathBuf> {
 	let mut files: Vec<PathBuf> = walkdir::WalkDir::new(root)
 		.into_iter()
@@ -323,4 +421,80 @@ fn dir_size(dir: &Path) -> Result<u64, ForgeDiagnostic> {
 
 pub fn digest_of(bytes: &[u8]) -> String {
 	hasher::hex(blake3::hash(bytes).as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn scratch(name: &str) -> PathBuf {
+		let dir = std::env::temp_dir().join(format!("forge-cas-{name}-{}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(&dir).unwrap();
+		dir
+	}
+
+	fn outputs() -> Vec<(PathBuf, OutputKind)> {
+		vec![(PathBuf::from("out.txt"), OutputKind::File)]
+	}
+
+	#[test]
+	fn stored_outputs_verify_clean_and_atomically() {
+		let dir = scratch("clean");
+		let cas = Cas::at(dir.join("cas"));
+		let sandbox = dir.join("sandbox");
+		fs::create_dir_all(&sandbox).unwrap();
+		fs::write(sandbox.join("out.txt"), b"hello").unwrap();
+
+		cas.store("key", &outputs(), &sandbox).unwrap();
+
+		assert!(cas.contains("key"));
+		assert!(cas.verify("key").unwrap().is_empty());
+		assert_eq!(
+			fs::read_dir(cas.root.clone()).unwrap().count(),
+			1,
+			"a store must not leave temporary directories behind"
+		);
+
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn verification_reports_corrupted_outputs() {
+		let dir = scratch("corrupt");
+		let cas = Cas::at(dir.join("cas"));
+		let sandbox = dir.join("sandbox");
+		fs::create_dir_all(&sandbox).unwrap();
+		fs::write(sandbox.join("out.txt"), b"hello").unwrap();
+		cas.store("key", &outputs(), &sandbox).unwrap();
+
+		fs::write(cas.action_path("key").join("out.txt"), b"corrupt").unwrap();
+
+		let mismatches = cas.verify("key").unwrap();
+		assert_eq!(mismatches.len(), 1);
+		assert!(mismatches[0].contains("out.txt"));
+		assert!(mismatches[0].contains("expected"));
+
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn corrupt_restores_are_misses_and_evict_the_entry() {
+		let dir = scratch("restore");
+		let cas = Cas::at(dir.join("cas"));
+		let sandbox = dir.join("sandbox");
+		fs::create_dir_all(&sandbox).unwrap();
+		fs::write(sandbox.join("out.txt"), b"hello").unwrap();
+		cas.store("key", &outputs(), &sandbox).unwrap();
+		fs::write(cas.action_path("key").join("out.txt"), b"corrupt").unwrap();
+
+		let workspace = dir.join("workspace");
+		fs::create_dir_all(&workspace).unwrap();
+		let restored = cas.restore("key", &outputs(), &workspace).unwrap();
+
+		assert!(restored.is_none());
+		assert!(!cas.contains("key"));
+
+		fs::remove_dir_all(dir).unwrap();
+	}
 }
