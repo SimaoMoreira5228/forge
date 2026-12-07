@@ -3,22 +3,29 @@ mod registration;
 #[cfg(test)]
 mod tests;
 
-use generated::wire_generated_sources;
-pub use generated::{DynamicDir, collect_generated_dirs, resolve_sources};
-use registration::register_components;
-pub use registration::{register_package, wire_dependencies};
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use forge_core::BuildGraph;
 use forge_core::label::Label;
 use forge_diagnostics::{ForgeDiagnostic, codes};
+use generated::wire_generated_sources;
+pub use generated::{DynamicDir, collect_generated_dirs, resolve_sources};
+use registration::register_components;
+pub use registration::{register_package, wire_dependencies};
 
 use crate::declaration::TargetDecl;
 use crate::discovery::PackageSource;
 
 pub type DeclMap = BTreeMap<String, TargetDecl>;
+
+struct LoadedPackage {
+	subrepo: Option<String>,
+	package: String,
+	root: std::path::PathBuf,
+	source_prefix: Option<std::path::PathBuf>,
+	decls: Vec<TargetDecl>,
+}
 
 pub struct LoadedWorkspace {
 	pub graph: BuildGraph,
@@ -38,11 +45,14 @@ pub struct LoadInputs<'a> {
 	bootstrap: &'a [(String, String)],
 	cell_configs: Option<&'a BTreeMap<String, toml::Table>>,
 	frontend_configs: Option<&'a BTreeMap<String, toml::Table>>,
+	build_defs: &'a [String],
+	subrepo_roots: &'a BTreeMap<String, std::path::PathBuf>,
 	archives: Option<std::sync::Arc<dyn crate::host::ArchiveFetcher>>,
 }
 
 static NO_PLATFORMS: BTreeMap<String, forge_core::Platform> = BTreeMap::new();
 static NO_CONFIGS: BTreeMap<String, toml::Table> = BTreeMap::new();
+static NO_SUBREPOS: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
 
 impl<'a> LoadInputs<'a> {
 	pub fn new(workspace: &'a Path, packages: &'a [PackageSource], platform: &'a forge_core::Platform) -> Self {
@@ -54,6 +64,8 @@ impl<'a> LoadInputs<'a> {
 			bootstrap: &[],
 			cell_configs: None,
 			frontend_configs: None,
+			build_defs: &[],
+			subrepo_roots: &NO_SUBREPOS,
 			archives: None,
 		}
 	}
@@ -75,6 +87,16 @@ impl<'a> LoadInputs<'a> {
 
 	pub fn frontends(mut self, configs: &'a BTreeMap<String, toml::Table>) -> Self {
 		self.frontend_configs = Some(configs);
+		self
+	}
+
+	pub fn build_defs(mut self, scripts: &'a [String]) -> Self {
+		self.build_defs = scripts;
+		self
+	}
+
+	pub fn subrepo_roots(mut self, roots: &'a BTreeMap<String, std::path::PathBuf>) -> Self {
+		self.subrepo_roots = roots;
 		self
 	}
 
@@ -108,8 +130,8 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 	let bootstrap = inputs.bootstrap;
 	let cell_configs = inputs.cell_configs();
 	let mut graph = BuildGraph::new();
-	let mut files: Vec<(String, Vec<TargetDecl>)> = Vec::new();
-	let mut pending_wires: Vec<(String, Vec<TargetDecl>)> = Vec::new();
+	let mut files: Vec<LoadedPackage> = Vec::new();
+	let mut pending_wires: Vec<LoadedPackage> = Vec::new();
 	let mut dependencies = Vec::new();
 	let mut requirements = Vec::new();
 	let mut candidates = Vec::new();
@@ -136,7 +158,13 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 				dependencies.extend(output.dependencies);
 				requirements.extend(output.requirements);
 				candidates.extend(output.candidates);
-				files.push((String::new(), output.targets));
+				files.push(LoadedPackage {
+					subrepo: None,
+					package: String::new(),
+					root: workspace.to_path_buf(),
+					source_prefix: None,
+					decls: output.targets,
+				});
 			}
 			Err(d) => sink.push(d),
 		}
@@ -147,6 +175,8 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 		platform,
 		resolution,
 		configs: inputs.frontend_configs(),
+		build_defs: inputs.build_defs,
+		subrepo_roots: inputs.subrepo_roots,
 		archives: inputs.archives.clone(),
 	};
 	for pkg in packages {
@@ -189,7 +219,18 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 			dependencies.extend(output.dependencies);
 			requirements.extend(output.requirements);
 			candidates.extend(output.candidates);
-			files.push((loaded.package, output.targets));
+			let source_prefix = pkg.subrepo.as_ref().map(|_| {
+				let root = pkg.root.strip_prefix(workspace).unwrap_or(&pkg.root);
+				root.join(&loaded.package)
+			});
+
+			files.push(LoadedPackage {
+				subrepo: pkg.subrepo.clone(),
+				package: loaded.package,
+				root: pkg.root.clone(),
+				source_prefix,
+				decls: output.targets,
+			});
 		}
 	}
 
@@ -201,24 +242,28 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 	}
 	let generated: Vec<_> = files
 		.iter()
-		.flat_map(|(package, decls)| {
-			decls.iter().filter_map(move |decl| {
+		.flat_map(|package| {
+			let subrepo = package.subrepo.clone();
+			package.decls.iter().filter_map(move |decl| {
 				if decl.kind != crate::declaration::TargetKind::Rule {
 					return None;
 				}
 				decl.output_dir.as_ref().map(|dir| DynamicDir {
 					dir: dir.trim_end_matches('/').to_string(),
-					label: Label::new(package, decl.name.clone()),
+					label: Label::in_subrepo(subrepo.as_deref(), &package.package, decl.name.clone()),
 				})
 			})
 		})
 		.collect();
-	for (package, file_decls) in files {
-		let package_dir = workspace.join(&package);
+	for package in files {
+		let package_dir = package.root.join(&package.package);
 		let mut usable = Vec::new();
-		for mut decl in file_decls {
+		for mut decl in package.decls {
 			decl.apply_platform_overrides(platform, declared_platforms);
-			match resolve_sources(&decl.inputs, &package_dir, &generated) {
+			if package.subrepo.is_some() && !decl.fields_set.contains("visibility") {
+				decl.visibility = forge_core::Visibility::Public;
+			}
+			match resolve_sources(&decl.inputs, &package_dir, package.source_prefix.as_deref(), &generated) {
 				Ok(resolved) => {
 					decl.resolved_inputs = resolved;
 					usable.push(decl);
@@ -227,17 +272,37 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 			}
 		}
 
-		match register_components(&mut graph, usable.clone(), &package, &package_dir, &generated) {
-			Ok(_) => pending_wires.push((package, usable)),
+		match register_components(
+			&mut graph,
+			usable.clone(),
+			package.subrepo.as_deref(),
+			&package.package,
+			&package_dir,
+			package.source_prefix.as_deref(),
+			&generated,
+		) {
+			Ok(_) => pending_wires.push(LoadedPackage {
+				decls: usable,
+				..package
+			}),
 			Err(e) => sink.push(e),
 		}
 	}
 
 	let mut decls: DeclMap = BTreeMap::new();
-	for (package, package_decls) in pending_wires {
-		wire_dependencies(&mut graph, package_decls.clone(), &package, platform).unwrap_or_else(|e| sink.push(e));
-		for decl in package_decls {
-			decls.insert(Label::new(&package, decl.name.clone()).to_string(), decl);
+	for package in pending_wires {
+		wire_dependencies(
+			&mut graph,
+			package.decls.clone(),
+			package.subrepo.as_deref(),
+			&package.package,
+			platform,
+		)
+		.unwrap_or_else(|e| sink.push(e));
+
+		for decl in package.decls {
+			let label = Label::in_subrepo(package.subrepo.as_deref(), &package.package, decl.name.clone());
+			decls.insert(label.to_string(), decl);
 		}
 	}
 	wire_generated_sources(&mut graph, &generated);

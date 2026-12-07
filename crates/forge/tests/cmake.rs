@@ -120,3 +120,43 @@ fn declared_cache_values_and_packages_reach_the_evaluator() {
 	assert!(dir.join("forge-out/bin/debug/app").is_file());
 	std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn subrepos_feed_fetchcontent_without_frontend_specific_configuration() {
+	if !have_compiler() {
+		eprintln!("skipping: no system compiler");
+		return;
+	}
+
+	let dir = std::env::temp_dir().join(format!("forge-cmake-subrepo-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(dir.join("vendor/dep")).unwrap();
+	std::fs::write(
+		dir.join("FORGE_ROOT"),
+		"[project]\nname = \"t\"\n\n[discovery]\ninclude = [\".\"]\nfrontends = [\"cmake\"]\n\n[toolchains.gcc]\nfrom = \"path\"\npath = \"/usr\"\n\n[frontend.cmake]\nprobe_mode = \"host\"\n\n[subrepos.dep]\npath = \"vendor/dep\"\ndiscover = false\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("CMakeLists.txt"),
+		"project(t LANGUAGES C)\ninclude(FetchContent)\nFetchContent_Declare(dep URL https://example.invalid/dep.tar.gz)\nFetchContent_MakeAvailable(dep)\nadd_executable(app main.c)\ntarget_link_libraries(app PRIVATE dep)\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("main.c"),
+		"int dep(void);\nint main(void) { return dep() == 7 ? 0 : 1; }\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("vendor/dep/CMakeLists.txt"),
+		"add_library(dep STATIC dep.c)\ntarget_include_directories(dep PUBLIC .)\n",
+	)
+	.unwrap();
+	std::fs::write(dir.join("vendor/dep/dep.c"), "int dep(void) { return 7; }\n").unwrap();
+
+	let (ok, log) = run_forge(&dir, &["build"]);
+	assert!(ok, "{log}");
+	let status = Command::new(dir.join("forge-out/bin/debug/app")).status().unwrap();
+	assert!(status.success());
+
+	std::fs::remove_dir_all(dir).unwrap();
+}

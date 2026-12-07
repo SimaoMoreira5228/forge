@@ -86,7 +86,7 @@ impl Engine {
 
 	pub(crate) fn prepare(&self) -> Result<Prepared, ForgeDiagnostic> {
 		let config = forge_script::WorkspaceConfig::load(&self.workspace)?;
-		self.prepare_with_context(config, None)
+		self.prepare_with_context(config, None, false)
 	}
 
 	pub(crate) fn prepare_for_resolution(&self, offline: bool) -> Result<Prepared, ForgeDiagnostic> {
@@ -97,15 +97,22 @@ impl Engine {
 		} else {
 			crate::resolution::transport::ResolverTransport::new(config.resolution.clone(), store)
 		};
-		self.prepare_with_context(config, Some(&transport))
+		self.prepare_with_context(config, Some(&transport), offline)
 	}
 
 	fn prepare_with_context(
 		&self,
 		config: forge_script::WorkspaceConfig,
 		transport: Option<&crate::resolution::transport::ResolverTransport>,
+		offline: bool,
 	) -> Result<Prepared, ForgeDiagnostic> {
-		let packages = discover_packages(&self.workspace, &config.discovery)?;
+		let subrepos = crate::subrepos::materialize(&self.workspace, &config.subrepos, offline)?;
+		let packages = discover_packages(&self.workspace, &config.discovery, &subrepos)?;
+		let subrepo_roots: std::collections::BTreeMap<String, std::path::PathBuf> = subrepos
+			.iter()
+			.map(|subrepo| (subrepo.name.clone(), subrepo.root.clone()))
+			.collect();
+		let build_defs = load_build_defs(&self.workspace, &config.build_defs)?;
 		let platform = config.resolve_target()?;
 		let cells = forge_script::cells::standard::StdCells::load(&self.workspace, &config.std_patches)?;
 		let resolution = ResolutionContext {
@@ -128,6 +135,8 @@ impl Engine {
 				.bootstrap(cells.workspace_scripts())
 				.cells(&config.cell)
 				.frontends(&config.frontend)
+				.build_defs(&build_defs)
+				.subrepo_roots(&subrepo_roots)
 				.archives(archives),
 			&resolution,
 		);
@@ -459,6 +468,26 @@ impl Engine {
 		}
 		Ok(())
 	}
+}
+
+fn load_build_defs(workspace: &std::path::Path, paths: &[std::path::PathBuf]) -> Result<Vec<String>, ForgeDiagnostic> {
+	let mut scripts = Vec::with_capacity(paths.len());
+
+	for path in paths {
+		let full = workspace.join(path);
+		if !full.starts_with(workspace) {
+			return Err(ForgeDiagnostic::error(
+				8,
+				format!("build definition {} leaves the workspace", full.display()),
+			));
+		}
+
+		let text = std::fs::read_to_string(&full)
+			.map_err(|error| ForgeDiagnostic::error(8, format!("build definition {}: {error}", full.display())))?;
+		scripts.push(text);
+	}
+
+	Ok(scripts)
 }
 
 fn dynamic_components(decls: &forge_script::DeclMap) -> std::collections::BTreeSet<String> {

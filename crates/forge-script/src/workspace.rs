@@ -5,6 +5,8 @@ use forge_core::{DebugInfo, Lto, OptLevel, Profile, Strip};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use serde::Deserialize;
 
+use crate::subrepo::{RawSubrepo, Subrepo};
+
 #[derive(Debug, Clone)]
 pub struct WorkspaceConfig {
 	pub name: String,
@@ -23,6 +25,8 @@ pub struct WorkspaceConfig {
 	pub git_patches: BTreeMap<String, GitPatch>,
 	pub registry_url: Option<String>,
 	pub resolution: ResolutionLimits,
+	pub subrepos: BTreeMap<String, Subrepo>,
+	pub build_defs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +96,10 @@ impl WorkspaceConfig {
 			cell: BTreeMap<String, toml::Table>,
 			#[serde(default)]
 			frontend: BTreeMap<String, toml::Table>,
+			#[serde(default)]
+			subrepos: BTreeMap<String, RawSubrepo>,
+			#[serde(default)]
+			build_defs: Option<RawBuildDefs>,
 		}
 
 		#[derive(Deserialize, Default)]
@@ -168,6 +176,12 @@ impl WorkspaceConfig {
 			exclude: Vec<String>,
 			#[serde(default)]
 			frontends: Option<Vec<String>>,
+		}
+
+		#[derive(Deserialize, Default)]
+		struct RawBuildDefs {
+			#[serde(default)]
+			files: Vec<String>,
 		}
 
 		#[derive(Deserialize)]
@@ -382,6 +396,17 @@ impl WorkspaceConfig {
 				"FORGE_ROOT section [deps] was renamed to [resolution]",
 			));
 		}
+		let mut subrepos = BTreeMap::new();
+		for (name, raw) in raw.subrepos {
+			let subrepo = raw.into_subrepo(name.clone())?;
+			subrepos.insert(name, subrepo);
+		}
+
+		let build_defs = raw
+			.build_defs
+			.map(|defs| defs.files.into_iter().map(PathBuf::from).collect())
+			.unwrap_or_default();
+
 		let defaults = ResolutionLimits::default();
 		let resolution = raw.resolution.unwrap_or_default();
 		let resolution = ResolutionLimits {
@@ -408,6 +433,8 @@ impl WorkspaceConfig {
 			local_patches,
 			git_patches,
 			registry_url,
+			subrepos,
+			build_defs,
 			name: raw.project.name.unwrap_or_else(|| "unnamed".into()),
 			discovery: Discovery {
 				include: raw

@@ -4,14 +4,13 @@ pub mod toml;
 
 use std::path::Path;
 
+pub use cmake::CmakeFrontend;
 use forge_diagnostics::ForgeDiagnostic;
+pub use rhai::RhaiFrontend;
+pub use toml::TomlFrontend;
 
 use crate::discovery::PackageSource;
 use crate::host::ResolutionContext;
-
-pub use cmake::CmakeFrontend;
-pub use rhai::RhaiFrontend;
-pub use toml::TomlFrontend;
 
 pub type Formatter = fn(&str) -> Result<String, ForgeDiagnostic>;
 
@@ -29,6 +28,8 @@ pub struct FrontendContext<'a> {
 	pub platform: &'a forge_core::Platform,
 	pub resolution: &'a ResolutionContext,
 	pub configs: &'a std::collections::BTreeMap<String, ::toml::Table>,
+	pub build_defs: &'a [String],
+	pub subrepo_roots: &'a std::collections::BTreeMap<String, std::path::PathBuf>,
 	pub archives: Option<std::sync::Arc<dyn crate::host::ArchiveFetcher>>,
 }
 

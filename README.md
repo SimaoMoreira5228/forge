@@ -61,6 +61,43 @@ That toolchain path assumes a Linux machine with GCC installed under `/usr`. You
 
 Use `FORGE.rhai` when a build needs loops, conditions, or custom actions. The language rules themselves live in Rhai cells too. The engine handles the graph, execution, and storage, while the cells decide how to invoke compilers and linkers.
 
+### Subrepos
+
+Third-party or vendored trees are first-class workspace subrepos. Declare them in `FORGE_ROOT`; packages inside them are discovered normally and labelled with the subrepo prefix:
+
+```toml
+[subrepos.codec]
+url = "https://example.com/codec-1.2.0.tar.gz"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+source_dir = "src"
+frontends = ["toml"]
+
+[subrepos.local]
+path = "vendor/local"
+discover = false          # consumed by a frontend (for example CMake FetchContent)
+```
+
+Targets from a discovered subrepo are addressed as `@codec//lib:codec`. Path subrepos must live inside the workspace. Archives are extracted under `forge-out/subrepos/<name>` and pinned by `sha256`. `discover = false` keeps a source tree available to a frontend without also registering its packages.
+
+### Shared build definitions
+
+`[build_defs]` loads Rhai files before every `FORGE.rhai`, so a workspace can define reusable rules once:
+
+```toml
+[build_defs]
+files = ["rules/cc.rhai"]
+```
+
+```rhai
+fn cc_binary(name, source) {
+    binary(name, #{ srcs: [source], compiler: "gcc" });
+}
+```
+
+```rhai
+cc_binary("hello", "main.c");
+```
+
 ## CMake projects
 
 Forge can build C and C++ projects from their `CMakeLists.txt` without running `cmake`. Enable the frontend in `FORGE_ROOT`:
@@ -79,7 +116,7 @@ MY_OPTION = false
 my_tests = ["tests"]
 ```
 
-Forge evaluates the CMake language itself, resolves PUBLIC/PRIVATE/INTERFACE usage requirements and lowers static libraries, executables and tests to its C/C++ cell. `FetchContent` downloads must be pinned with a SHA256 hash and are cached by content. Anything outside the supported subset fails with the command and its source location. `add_custom_command(OUTPUT ...)` steps that run `cmake -P` scripts, `file(GENERATE)` and tests that run `cmake -P` are supported and executed by forge itself (`forge cmake-script`), so no `cmake` binary is needed. Shared libraries, `cmake -E`, post-build hooks and install rules are not supported yet.
+Forge evaluates the CMake language itself, resolves PUBLIC/PRIVATE/INTERFACE usage requirements and lowers static libraries, executables and tests to its C/C++ cell. `FetchContent` sources should come from `[subrepos.<name>]`; a FetchContent URL must be pinned with a SHA256 hash and is cached by content. Anything outside the supported subset fails with the command and its source location. `add_custom_command(OUTPUT ...)` steps that run `cmake -P` scripts, `file(GENERATE)` and tests that run `cmake -P` are supported and executed by forge itself (`forge cmake-script`), so no `cmake` binary is needed. Shared libraries, `cmake -E`, post-build hooks and install rules are not supported yet.
 
 ## Commands you'll use
 
@@ -93,6 +130,10 @@ forge test //:math_test
 forge watch --test                   # rebuild and test when files change
 forge explain //:hello               # inspect the target's actions and cache keys
 forge query 'deps(//:hello)'          # query the dependency graph
+forge query 'project_deps(//lib)'     # query the project graph
+forge projects                        # list the project graph
+forge affected --since HEAD~1         # targets affected by changed files
+forge cache verify                    # rehash cached outputs
 forge coverage //:math_test          # collect coverage for the selected graph
 forge compile-commands               # write compile_commands.json
 forge confine                        # inspect this machine's confinement backend

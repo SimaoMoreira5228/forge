@@ -138,5 +138,5 @@ fn downloads_are_unavailable_without_a_downloader() {
 
 	let error = evaluate(&Environment::new(&tree.root)).unwrap_err();
 	assert!(error.message.contains("needs to download"), "{}", error.message);
-	assert!(error.help.unwrap().contains("[frontend.cmake.fetch]"));
+	assert!(error.help.unwrap().contains("[subrepos."));
 }

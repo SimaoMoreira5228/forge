@@ -1,6 +1,5 @@
-use std::path::{Path, PathBuf};
-
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -25,7 +24,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn graph_for(dir: &Path, active: &forge_core::Platform) -> BuildGraph {
 	let config = crate::workspace::WorkspaceConfig::load(dir).unwrap();
-	let packages = crate::discovery::discover_packages(dir, &config.discovery).unwrap();
+	let packages = crate::discovery::discover_packages(dir, &config.discovery, &[]).unwrap();
 	let ws = load_workspace(&LoadInputs::new(dir, &packages, active).cells(&config.cell));
 	ws.graph
 }
@@ -46,6 +45,8 @@ fn resolution_context_reaches_bootstrap_and_packages() {
 		package: String::new(),
 		file,
 		frontend: "rhai",
+		subrepo: None,
+		root: dir.clone(),
 	}];
 	let context = crate::host::ResolutionContext {
 		resolving: true,
@@ -86,6 +87,8 @@ fn bootstrap_targets_use_cell_config_and_wire_root_declarations() {
 		package: String::new(),
 		file: dir.join("FORGE.toml"),
 		frontend: "toml",
+		subrepo: None,
+		root: dir.clone(),
 	}];
 	let config = crate::workspace::WorkspaceConfig::parse("[cell.demo]\nname = \"boot\"\n").unwrap();
 	let scripts = vec![(
@@ -117,7 +120,7 @@ fn bootstrap_only_workspace_and_empty_package_discovery() {
 	let dir = fixture("bootstrap-only");
 	std::fs::remove_file(dir.join("FORGE.toml")).unwrap();
 	let config = crate::workspace::WorkspaceConfig::load(&dir).unwrap();
-	let packages = crate::discovery::discover_packages(&dir, &config.discovery).unwrap();
+	let packages = crate::discovery::discover_packages(&dir, &config.discovery, &[]).unwrap();
 	assert!(packages.is_empty());
 	let scripts = vec![("demo".into(), r#"binary("boot", #{});"#.into())];
 	let ws = load_workspace(
@@ -130,7 +133,7 @@ fn bootstrap_only_workspace_and_empty_package_discovery() {
 	let ws = load_workspace(&LoadInputs::new(&dir, &packages, &forge_core::Platform::host()).cells(&config.cell));
 	assert!(ws.diagnostics.iter().any(|d| d.to_string().contains("no targets registered")));
 	std::fs::write(dir.join("FORGE.rhai"), "").unwrap();
-	let packages = crate::discovery::discover_packages(&dir, &config.discovery).unwrap();
+	let packages = crate::discovery::discover_packages(&dir, &config.discovery, &[]).unwrap();
 	let ws = load_workspace(&LoadInputs::new(&dir, &packages, &forge_core::Platform::host()).cells(&config.cell));
 	assert!(ws.diagnostics.is_empty(), "{:?}", ws.diagnostics);
 	std::fs::remove_dir_all(dir).unwrap();
@@ -157,6 +160,8 @@ fn imported_authority_rejects_conflicts_package_claims_and_solver_inputs() {
 		package: String::new(),
 		file: path.clone(),
 		frontend: "rhai",
+		subrepo: None,
+		root: dir.clone(),
 	}];
 	for (script, expected) in [
 		(r#"imported_lock("external.lock");"#, "only be declared by a workspace cell"),

@@ -24,8 +24,6 @@ struct RawConfig {
 	#[serde(default)]
 	packages: BTreeMap<String, RawPackage>,
 	#[serde(default)]
-	fetch: BTreeMap<String, String>,
-	#[serde(default)]
 	programs: BTreeMap<String, String>,
 	#[serde(default)]
 	test_data: BTreeMap<String, Vec<String>>,
@@ -109,10 +107,6 @@ pub fn environment(workspace: &Path, package: &str, table: Option<&toml::Table>)
 	configure_probe_runner(&mut environment, raw.probe_mode.as_deref(), raw.c_compiler, raw.cxx_compiler)?;
 
 	environment.programs = raw.programs;
-	for (name, directory) in raw.fetch {
-		environment.fetch.insert(name.to_ascii_lowercase(), directory);
-	}
-
 	for (name, package) in raw.packages {
 		environment.packages.insert(
 			name,
@@ -209,13 +203,6 @@ mod tests {
 			environment.packages["libzstd"].module.as_ref().unwrap().include_dirs,
 			vec!["/usr/include"]
 		);
-	}
-
-	#[test]
-	fn fetch_directories_are_keyed_by_lowercase_content_name() {
-		let config = table("[fetch]\nZlib_Ng = \"third_party/zlib-ng\"\n");
-		let environment = environment(Path::new("/w"), "", Some(&config)).unwrap();
-		assert_eq!(environment.fetch["zlib_ng"], "third_party/zlib-ng");
 	}
 
 	#[test]

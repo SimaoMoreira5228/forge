@@ -7,7 +7,10 @@ use crate::frontend::Frontend;
 
 fn frontend_of(path: &Path) -> Option<&'static dyn Frontend> {
 	let name = path.file_name()?.to_str()?;
-	crate::frontend::owning(name)
+	crate::frontend::owning(name).or_else(|| {
+		(path.extension().and_then(|extension| extension.to_str()) == Some("rhai"))
+			.then(|| crate::frontend::named("rhai").expect("the rhai frontend is built in"))
+	})
 }
 
 fn canonical_file(path: &Path) -> Result<String, ForgeDiagnostic> {
@@ -40,9 +43,10 @@ fn rewrite_if_needed(path: &Path) -> Result<bool, ForgeDiagnostic> {
 pub fn format_workspace(
 	workspace: &Path,
 	discovery: &crate::workspace::Discovery,
+	build_defs: &[PathBuf],
 	check_only: bool,
 ) -> Result<Vec<PathBuf>, ForgeDiagnostic> {
-	let packages = discover_packages(workspace, discovery)?;
+	let packages = discover_packages(workspace, discovery, &[])?;
 	let mut files = Vec::new();
 	for pkg in &packages {
 		files.push(pkg.file.clone());
@@ -55,6 +59,11 @@ pub fn format_workspace(
 			}
 		}
 	}
+
+	for path in build_defs {
+		files.push(workspace.join(path));
+	}
+
 	files.sort();
 	files.dedup();
 	let mut changed = Vec::new();
@@ -95,7 +104,7 @@ mod tests {
 			exclude: vec![],
 			frontends: crate::frontend::default_names(),
 		};
-		let changed = format_workspace(&dir, &discovery, false).unwrap();
+		let changed = format_workspace(&dir, &discovery, &[], false).unwrap();
 		assert_eq!(changed.len(), 4);
 		assert_eq!(
 			std::fs::read_to_string(dir.join("c/FORGE.toml")).unwrap(),
@@ -107,7 +116,7 @@ mod tests {
 			"[binary.app]\nsrcs = [\"main.c\"]\n"
 		);
 		assert_eq!(std::fs::read_to_string(dir.join("b/FORGE.rhai")).unwrap(), "let x = 1;\n");
-		let changed = format_workspace(&dir, &discovery, true).unwrap();
+		let changed = format_workspace(&dir, &discovery, &[], true).unwrap();
 		assert!(changed.is_empty());
 		std::fs::remove_dir_all(&dir).unwrap();
 	}

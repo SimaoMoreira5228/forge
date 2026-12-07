@@ -108,16 +108,18 @@ fn populate_download(
 	declared: &DeclaredContent,
 ) -> Result<String> {
 	let (Some(url), Some(sha256)) = (&declared.url, &declared.sha256) else {
-		return Err(CmakeError::unsupported(format!("FetchContent `{original}` has no pinned source"))
-			.with_help(format!(
-				"declare it with URL and URL_HASH SHA256=..., or point it at a workspace directory with [frontend.cmake.fetch] {name} = \"third_party/{name}\""
-			)));
+		return Err(
+			CmakeError::unsupported(format!("FetchContent `{original}` has no pinned source")).with_help(format!(
+				"declare it with URL and URL_HASH SHA256=..., or add a [subrepos.{name}] entry with a local path and discover = false"
+			)),
+		);
 	};
 	let Some(downloader) = interpreter.env.downloader.clone() else {
-		return Err(CmakeError::unsupported(format!("FetchContent `{original}` needs to download `{url}`"))
-			.with_help(format!(
-				"downloads are unavailable here; point it at a workspace directory with [frontend.cmake.fetch] {name} = \"third_party/{name}\""
-			)));
+		return Err(
+			CmakeError::unsupported(format!("FetchContent `{original}` needs to download `{url}`")).with_help(format!(
+				"downloads are unavailable here; add a [subrepos.{name}] entry with a local path and discover = false"
+			)),
+		);
 	};
 
 	let destination = paths::join(&interpreter.env.binary_dir, &format!("_deps/{name}-src"));

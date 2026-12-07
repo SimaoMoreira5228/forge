@@ -10,28 +10,66 @@ pub struct PackageSource {
 	pub package: String,
 	pub file: PathBuf,
 	pub frontend: &'static str,
+	pub subrepo: Option<String>,
+	pub root: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubrepoRoot {
+	pub name: String,
+	pub root: PathBuf,
+	pub frontends: Vec<String>,
+	pub discover: bool,
 }
 
 const ALWAYS_SKIP: &[&str] = &["forge-out", ".forge", ".git", "target", "node_modules"];
 
-pub fn discover_packages(workspace: &Path, discovery: &Discovery) -> Result<Vec<PackageSource>, ForgeDiagnostic> {
-	let frontends = enabled_frontends(discovery)?;
+pub fn discover_packages(
+	workspace: &Path,
+	discovery: &Discovery,
+	subrepos: &[SubrepoRoot],
+) -> Result<Vec<PackageSource>, ForgeDiagnostic> {
 	let mut found = Vec::new();
 	let include = if discovery.include.is_empty() {
 		vec![PathBuf::from(".")]
 	} else {
 		discovery.include.clone()
 	};
+
+	let frontends = enabled_frontends(&discovery.frontends)?;
 	for root_dir in include {
-		walk(workspace.join(root_dir), workspace, discovery, &frontends, &mut found)?;
+		walk(workspace.join(root_dir), discovery, &frontends, None, workspace, &mut found)?;
 	}
-	found.sort_by(|a, b| a.package.cmp(&b.package));
+
+	for subrepo in subrepos.iter().filter(|subrepo| subrepo.discover) {
+		let frontends = match &subrepo.frontends {
+			names if names.is_empty() => enabled_frontends(&discovery.frontends)?,
+			names => enabled_frontends(names)?,
+		};
+		if !subrepo.root.is_dir() {
+			return Err(ForgeDiagnostic::error(
+				codes::inputs::MISSING_INPUT,
+				format!("subrepo `{}` root {} does not exist", subrepo.name, subrepo.root.display()),
+			));
+		}
+		walk(
+			subrepo.root.clone(),
+			discovery,
+			&frontends,
+			Some(subrepo.name.clone()),
+			&subrepo.root,
+			&mut found,
+		)?;
+	}
+
+	found.sort_by(|a, b| {
+		(a.subrepo.as_deref().unwrap_or(""), &a.package).cmp(&(b.subrepo.as_deref().unwrap_or(""), &b.package))
+	});
 	Ok(found)
 }
 
-fn enabled_frontends(discovery: &Discovery) -> Result<Vec<&'static dyn Frontend>, ForgeDiagnostic> {
-	discovery
-		.frontends
+fn enabled_frontends(names: &[String]) -> Result<Vec<&'static dyn Frontend>, ForgeDiagnostic> {
+	names
 		.iter()
 		.map(|name| {
 			frontend::named(name).ok_or_else(|| {
@@ -54,17 +92,24 @@ fn config_file_in(dir: &Path, frontends: &[&'static dyn Frontend]) -> Option<(Pa
 
 fn walk(
 	dir: PathBuf,
-	workspace: &Path,
 	discovery: &Discovery,
 	frontends: &[&'static dyn Frontend],
+	subrepo: Option<String>,
+	root: &Path,
 	found: &mut Vec<PackageSource>,
 ) -> Result<(), ForgeDiagnostic> {
 	if let Some((file, frontend)) = config_file_in(&dir, frontends) {
 		let package = dir
-			.strip_prefix(workspace)
-			.map(|p| p.to_string_lossy().into_owned())
+			.strip_prefix(root)
+			.map(|path| path.to_string_lossy().into_owned())
 			.unwrap_or_default();
-		found.push(PackageSource { package, file, frontend });
+		found.push(PackageSource {
+			package,
+			file,
+			frontend,
+			subrepo,
+			root: root.to_path_buf(),
+		});
 		return Ok(());
 	}
 
@@ -75,11 +120,13 @@ fn walk(
 		if !entry.file_type().is_ok_and(|t| t.is_dir()) {
 			continue;
 		}
+
 		let name = entry.file_name().to_string_lossy().into_owned();
 		if ALWAYS_SKIP.contains(&name.as_str()) || discovery.exclude.iter().any(|x| x == &name) {
 			continue;
 		}
-		walk(path, workspace, discovery, frontends, found)?;
+
+		walk(path, discovery, frontends, subrepo.clone(), root, found)?;
 	}
 	Ok(())
 }
@@ -109,8 +156,11 @@ mod tests {
 	#[test]
 	fn packages_record_the_frontend_that_owns_their_file() {
 		let dir = workspace("owners");
-		let found = discover_packages(&dir, &discovery(&["toml", "rhai"])).unwrap();
-		let owners: Vec<_> = found.iter().map(|p| (p.package.as_str(), p.frontend)).collect();
+		let found = discover_packages(&dir, &discovery(&["toml", "rhai"]), &[]).unwrap();
+		let owners: Vec<_> = found
+			.iter()
+			.map(|package| (package.package.as_str(), package.frontend))
+			.collect();
 		assert_eq!(owners, vec![("a", "toml"), ("b", "rhai")]);
 		std::fs::remove_dir_all(dir).unwrap();
 	}
@@ -118,7 +168,7 @@ mod tests {
 	#[test]
 	fn disabled_frontends_are_not_discovered() {
 		let dir = workspace("disabled");
-		let found = discover_packages(&dir, &discovery(&["toml"])).unwrap();
+		let found = discover_packages(&dir, &discovery(&["toml"]), &[]).unwrap();
 		assert_eq!(found.len(), 1);
 		assert_eq!(found[0].package, "a");
 		std::fs::remove_dir_all(dir).unwrap();
@@ -127,9 +177,38 @@ mod tests {
 	#[test]
 	fn unknown_frontends_are_rejected_with_the_available_names() {
 		let dir = workspace("unknown");
-		let error = discover_packages(&dir, &discovery(&["lua"])).unwrap_err();
+		let error = discover_packages(&dir, &discovery(&["lua"]), &[]).unwrap_err();
 		assert!(error.message.contains("unknown frontend `lua`"));
 		assert!(error.help.unwrap().contains("toml, rhai"));
+		std::fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn subrepo_packages_are_namespaced_and_rooted_at_the_subrepo() {
+		let dir = workspace("subrepo");
+		let subrepo_root = dir.join("vendor/codec");
+		std::fs::create_dir_all(subrepo_root.join("lib")).unwrap();
+		std::fs::write(subrepo_root.join("lib/FORGE.toml"), "").unwrap();
+		let root_name = "codec".to_string();
+		let subrepos = vec![SubrepoRoot {
+			name: root_name,
+			root: subrepo_root.clone(),
+			frontends: vec!["toml".into()],
+			discover: true,
+		}];
+
+		let found = discover_packages(&dir, &discovery(&["toml"]), &subrepos).unwrap();
+		let subrepo_packages: Vec<_> = found
+			.iter()
+			.filter(|package| package.subrepo.is_some())
+			.map(|package| package.package.as_str())
+			.collect();
+		assert_eq!(subrepo_packages, vec!["lib"]);
+		assert!(
+			found
+				.iter()
+				.all(|package| package.root == subrepo_root || package.root == dir)
+		);
 		std::fs::remove_dir_all(dir).unwrap();
 	}
 }

@@ -14,23 +14,25 @@ pub fn register_package(
 	package: &str,
 	package_dir: &Path,
 ) -> Result<Vec<Label>, ForgeDiagnostic> {
-	let labels = register_components(graph, decls.clone(), package, package_dir, &[])?;
-	wire_dependencies(graph, decls, package, &forge_core::Platform::host())?;
+	let labels = register_components(graph, decls.clone(), None, package, package_dir, None, &[])?;
+	wire_dependencies(graph, decls, None, package, &forge_core::Platform::host())?;
 	Ok(labels)
 }
 
 pub(super) fn register_components(
 	graph: &mut BuildGraph,
 	decls: Vec<TargetDecl>,
+	subrepo: Option<&str>,
 	package: &str,
 	package_dir: &Path,
+	source_prefix: Option<&Path>,
 	generated: &[DynamicDir],
 ) -> Result<Vec<Label>, ForgeDiagnostic> {
 	let mut labels = Vec::new();
 	for decl in &decls {
-		let label = Label::new(package, decl.name.clone());
-		let sources = resolve_sources(&decl.sources, package_dir, generated)?;
-		let headers = resolve_sources(&decl.headers, package_dir, generated)?;
+		let label = Label::in_subrepo(subrepo, package, decl.name.clone());
+		let sources = resolve_sources(&decl.sources, package_dir, source_prefix, generated)?;
+		let headers = resolve_sources(&decl.headers, package_dir, source_prefix, generated)?;
 		let kind = component_kind(decl);
 		graph.add_component(Component {
 			label: label.clone(),
@@ -49,15 +51,17 @@ pub(super) fn register_components(
 pub fn wire_dependencies(
 	graph: &mut BuildGraph,
 	decls: Vec<TargetDecl>,
+	subrepo: Option<&str>,
 	package: &str,
 	active: &forge_core::Platform,
 ) -> Result<(), ForgeDiagnostic> {
 	for decl in decls {
 		let from = graph
-			.get(&Label::new(package, decl.name.clone()))
+			.get(&Label::in_subrepo(subrepo, package, decl.name.clone()))
 			.expect("registered just before");
+
 		for dep in &decl.deps {
-			wire_dependency(graph, from, dep, active)?;
+			wire_dependency(graph, from, dep, subrepo, active)?;
 		}
 	}
 	Ok(())
@@ -67,9 +71,10 @@ fn wire_dependency(
 	graph: &mut BuildGraph,
 	from: forge_core::ComponentId,
 	dep: &forge_core::DependencyDecl,
+	subrepo: Option<&str>,
 	active: &forge_core::Platform,
 ) -> Result<(), ForgeDiagnostic> {
-	let mut to = resolve_target(graph, from, &dep.label)?;
+	let mut to = resolve_target(graph, from, subrepo, &dep.label)?;
 	if let forge_core::DependencyEdge::Transition(transition) = dep.edge
 		&& transition.resolve(active) != *active
 	{
@@ -82,27 +87,31 @@ fn wire_dependency(
 fn resolve_target(
 	graph: &BuildGraph,
 	from: forge_core::ComponentId,
+	subrepo: Option<&str>,
 	reference: &str,
 ) -> Result<forge_core::ComponentId, ForgeDiagnostic> {
 	let context = graph.component(from).label.package().to_string();
-	if let Ok(label) = Label::parse(reference, &context)
+	if let Ok(label) = Label::parse_in(reference, &context, subrepo)
 		&& let Some(id) = graph.get(&label)
 	{
 		return Ok(id);
 	}
-	let matches: Vec<String> = graph
+
+	let name = reference.trim_start_matches(':');
+	let matches: Vec<&Label> = graph
 		.labels()
-		.filter(|l| l.name() == reference.trim_start_matches(':'))
-		.map(|l| l.to_string())
+		.filter(|label| label.name() == name)
+		.filter(|label| label.subrepo() == subrepo)
 		.collect();
 	match matches.len() {
-		1 => Label::parse(&matches[0], &context)
-			.ok()
-			.and_then(|label| graph.get(&label))
-			.ok_or_else(|| unknown_dep(reference, graph)),
+		1 => graph.get(matches[0]).ok_or_else(|| unknown_dep(reference, graph)),
 		0 => Err(unknown_dep(reference, graph)),
-		_ => Err(ForgeDiagnostic::error(2, format!("ambiguous dependency `{reference}`"))
-			.with_help(format!("matches: {}", matches.join(", ")))),
+		_ => Err(
+			ForgeDiagnostic::error(2, format!("ambiguous dependency `{reference}`")).with_help(format!(
+				"matches: {}",
+				matches.iter().map(|label| label.to_string()).collect::<Vec<_>>().join(", ")
+			)),
+		),
 	}
 }
 
@@ -112,7 +121,8 @@ fn ensure_variant(
 	transition: forge_core::ConfigTransition,
 ) -> Result<forge_core::ComponentId, ForgeDiagnostic> {
 	let mut variant = graph.component(target).clone();
-	variant.label = Label::new(
+	variant.label = Label::in_subrepo(
+		variant.label.subrepo(),
 		variant.label.package(),
 		format!("{}__{}", variant.label.name(), transition.as_str()),
 	);

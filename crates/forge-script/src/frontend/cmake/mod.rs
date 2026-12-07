@@ -31,6 +31,12 @@ impl Frontend for CmakeFrontend {
 		_text: &str,
 	) -> Result<Vec<PackageOutput>, ForgeDiagnostic> {
 		let mut environment = config::environment(context.workspace, &source.package, context.configs.get("cmake"))?;
+		for (name, root) in context.subrepo_roots {
+			environment
+				.fetch
+				.entry(name.to_ascii_lowercase())
+				.or_insert_with(|| root.to_string_lossy().into_owned());
+		}
 		environment.downloader = context.archives.clone().map(archives::downloader);
 		let project = forge_cmake::evaluate(&environment).map_err(diagnostics::to_diagnostic)?;
 		let resolved = forge_cmake::resolve_all(&project, &environment).map_err(diagnostics::to_diagnostic)?;

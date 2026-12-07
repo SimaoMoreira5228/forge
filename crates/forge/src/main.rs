@@ -433,7 +433,7 @@ fn dispatch() -> Result<(), ForgeDiagnostic> {
 
 		Command::Fmt { check } => {
 			let config = forge_script::WorkspaceConfig::load(&workspace)?;
-			let changed = forge_script::format::format_workspace(&workspace, &config.discovery, check)?;
+			let changed = forge_script::format::format_workspace(&workspace, &config.discovery, &config.build_defs, check)?;
 			if changed.is_empty() {
 				println!("all files formatted");
 			} else {

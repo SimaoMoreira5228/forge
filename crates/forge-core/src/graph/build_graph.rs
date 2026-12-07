@@ -40,7 +40,8 @@ impl BuildGraph {
 		edge: DependencyEdge,
 	) -> Result<ComponentId, ForgeDiagnostic> {
 		let context = self.inner[from].label.package().to_string();
-		let to_label = Label::parse(to_ref, &context)?;
+		let subrepo = self.inner[from].label.subrepo().map(str::to_string);
+		let to_label = Label::parse_in(to_ref, &context, subrepo.as_deref())?;
 		let Some(to) = self.get(&to_label) else {
 			return Err(unknown_target(&to_label.to_string(), &self.inner[from].label));
 		};
@@ -253,7 +254,33 @@ impl BuildGraph {
 	pub fn components_containing_source(&self, needle: &str) -> Vec<ComponentId> {
 		self.inner
 			.node_indices()
-			.filter(|id| self.inner[*id].sources.iter().any(|s| s.to_string_lossy().contains(needle)))
+			.filter(|id| {
+				self.inner[*id]
+					.sources
+					.iter()
+					.any(|source| source.to_string_lossy().contains(needle))
+			})
+			.collect()
+	}
+
+	pub fn components_containing_path(&self, needle: &str) -> Vec<ComponentId> {
+		self.inner
+			.node_indices()
+			.filter(|id| {
+				let component = &self.inner[*id];
+				component
+					.sources
+					.iter()
+					.chain(&component.headers)
+					.any(|path| path.to_string_lossy().contains(needle))
+			})
+			.collect()
+	}
+
+	pub fn components_in_project(&self, project: &str) -> Vec<ComponentId> {
+		self.inner
+			.node_indices()
+			.filter(|id| self.inner[*id].label.project() == project)
 			.collect()
 	}
 
