@@ -1,0 +1,17 @@
+[package]
+name = "forge-cmake"
+description = "CMake language lexer, parser and evaluator that produces a build target model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+miette.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+miette.workspace = true
+
+[lints]
+workspace = true
