@@ -48,6 +48,9 @@ impl Interpreter<'_> {
 		self.vars.set("CMAKE_SYSTEM_PROCESSOR", env.system_processor.clone());
 		self.vars.set("CMAKE_HOST_SYSTEM_PROCESSOR", env.system_processor.clone());
 		self.vars.set("CMAKE_SIZEOF_VOID_P", "8");
+		self.vars.set("CMAKE_COMMAND", crate::custom::CMAKE_COMMAND);
+		self.vars.set("CMAKE_AR", "ar");
+		self.vars.set("CMAKE_RANLIB", "ranlib");
 
 		let unix = matches!(system, "Linux" | "Darwin" | "FreeBSD" | "OpenBSD" | "NetBSD");
 		if unix {

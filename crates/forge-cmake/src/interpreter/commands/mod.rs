@@ -1,4 +1,5 @@
 mod checks;
+mod custom;
 mod fetch;
 mod files;
 mod generate;
@@ -7,6 +8,7 @@ mod math;
 mod packages;
 mod project;
 mod properties;
+mod scripting;
 mod strings;
 mod targets;
 mod variables;
@@ -19,6 +21,7 @@ use crate::error::{CmakeError, Result};
 
 use super::Interpreter;
 
+pub(super) use custom::generate as generate_file;
 pub(super) use generate::{resolve_output, write_generated};
 
 pub type Handler = fn(&mut Interpreter, &Invocation) -> Result<()>;
@@ -48,6 +51,7 @@ impl Invocation<'_> {
 
 pub fn register_all(table: &mut HashMap<&'static str, Handler>) {
 	checks::register(table);
+	custom::register(table);
 	fetch::register(table);
 	files::register(table);
 	generate::register(table);
@@ -55,6 +59,7 @@ pub fn register_all(table: &mut HashMap<&'static str, Handler>) {
 	math::register(table);
 	packages::register(table);
 	project::register(table);
+	scripting::register(table);
 	strings::register(table);
 	targets::register(table);
 	variables::register(table);

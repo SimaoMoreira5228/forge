@@ -23,6 +23,9 @@ fn file(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
 	invocation.require(1)?;
 	let subcommand = invocation.args[0].as_str();
 	let rest = &invocation.args[1..];
+	if interpreter.env.script_mode && super::scripting::file(interpreter, subcommand, rest)? {
+		return Ok(());
+	}
 
 	match subcommand {
 		"GLOB" | "GLOB_RECURSE" => glob(interpreter, subcommand == "GLOB_RECURSE", rest),
@@ -54,6 +57,7 @@ fn file(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
 			let target = super::resolve_output(interpreter, path);
 			super::write_generated(interpreter, &target, &content.concat(), subcommand == "APPEND")
 		}
+		"GENERATE" => super::generate_file(interpreter, invocation),
 		"DOWNLOAD" => download(interpreter, rest),
 		"ARCHIVE_EXTRACT" => extract(interpreter, rest),
 		"MAKE_DIRECTORY" | "REMOVE" | "REMOVE_RECURSE" | "CREATE_LINK" | "TOUCH" => {

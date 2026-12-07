@@ -32,6 +32,7 @@ pub struct Environment {
 	pub probes: BTreeMap<String, String>,
 	pub probe_runner: Option<crate::probe::SharedProbeRunner>,
 	pub downloader: Option<crate::download::SharedDownloader>,
+	pub script_mode: bool,
 }
 
 impl Environment {
@@ -51,6 +52,7 @@ impl Environment {
 			probes: BTreeMap::new(),
 			probe_runner: None,
 			downloader: None,
+			script_mode: false,
 		}
 	}
 }

@@ -88,6 +88,21 @@ pub struct TestSpec {
 }
 
 #[derive(Debug, Clone)]
+pub struct CustomCommand {
+	pub outputs: Vec<String>,
+	pub command: Vec<String>,
+	pub depends: Vec<String>,
+	pub defined_at: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct GeneratedFile {
+	pub output: String,
+	pub content: String,
+	pub defined_at: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct IgnoredCommand {
 	pub name: String,
 	pub span: Span,
@@ -108,6 +123,8 @@ pub struct Message {
 
 #[derive(Debug, Clone, Default)]
 pub struct Project {
+	pub custom_commands: Vec<CustomCommand>,
+	pub generated_files: Vec<GeneratedFile>,
 	targets: Vec<Target>,
 	index: HashMap<String, usize>,
 	aliases: HashMap<String, String>,

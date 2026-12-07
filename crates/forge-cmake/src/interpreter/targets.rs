@@ -110,6 +110,10 @@ impl Interpreter<'_> {
 	}
 
 	pub(crate) fn target_property(&self, name: &str, property: &str) -> Option<String> {
+		if property == "ALIASED_TARGET" {
+			let canonical = self.project.canonical_name(name);
+			return (canonical != name).then(|| canonical.to_string());
+		}
 		let target = self.project.target(name)?;
 		let includes = |dirs: &[IncludeDir]| join_list(&dirs.iter().map(|dir| dir.path.clone()).collect::<Vec<_>>());
 		match property {

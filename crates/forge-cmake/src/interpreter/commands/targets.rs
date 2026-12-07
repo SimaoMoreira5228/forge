@@ -11,7 +11,6 @@ use crate::interpreter::targets::push_scoped;
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("add_library", add_library);
 	table.insert("add_executable", add_executable);
-	table.insert("add_custom_target", add_custom_target);
 	table.insert("target_sources", target_sources);
 	table.insert("target_include_directories", target_include_directories);
 	table.insert("target_compile_definitions", target_compile_definitions);
@@ -433,23 +432,5 @@ fn link_libraries(interpreter: &mut Interpreter, invocation: &Invocation) -> Res
 	let items: Vec<String> = invocation.args.iter().flat_map(|item| split_list(item)).collect();
 	let filtered = configuration_filtered(interpreter, &items);
 	interpreter.directory_mut().state.link_items.extend(filtered);
-	Ok(())
-}
-
-fn add_custom_target(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
-	invocation.require(1)?;
-	let name = invocation.args[0].clone();
-	if invocation.args[1..].iter().any(|word| word == "ALL") {
-		return Err(CmakeError::unsupported(format!(
-			"add_custom_target(`{name}` ALL) runs commands during the build, which is not supported"
-		))
-		.with_help("drop ALL so the target is only built on request, or express the step as a forge rule"));
-	}
-
-	interpreter.create_target(&name, TargetKind::Interface, &invocation.command.span, true)?;
-	interpreter
-		.require_target(&name)?
-		.properties
-		.insert("CUSTOM_TARGET".to_string(), "1".to_string());
 	Ok(())
 }

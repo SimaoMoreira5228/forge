@@ -157,7 +157,7 @@ fn unsupported_commands_fail_with_a_source_location() {
 
 	let error = evaluate(&tree.environment()).unwrap_err();
 	assert!(error.located().contains("CMakeLists.txt:2:1"), "{}", error.located());
-	assert!(error.message.contains("`execute_process` is not supported"));
+	assert!(error.message.contains("execute_process runs programs at configure time"));
 	assert!(error.help.is_some());
 }
 

@@ -93,7 +93,21 @@ pub fn evaluate(env: &Environment) -> Result<Project> {
 	Ok(interpreter.project)
 }
 
+pub fn run_script(env: &Environment, script: &str) -> Result<()> {
+	let mut interpreter = Interpreter::new(env);
+	interpreter.run_script_file(script)
+}
+
 impl<'a> Interpreter<'a> {
+	fn run_script_file(&mut self, script: &str) -> Result<()> {
+		for (name, value) in &self.env.cache {
+			self.vars.cache_set(name, value.clone());
+		}
+		self.define_platform_variables();
+		self.enter_directory(".", ".");
+		self.run_file(script).map(|_| ())
+	}
+
 	pub fn new(env: &'a Environment) -> Self {
 		let mut handlers = HashMap::new();
 		commands::register_all(&mut handlers);

@@ -118,6 +118,10 @@ fn is_buildable_kind(target: &Target) -> bool {
 	!target.imported && target.kind != TargetKind::Interface && !is_empty_archive(target)
 }
 
+pub(crate) fn is_archive_target(target: &Target) -> bool {
+	target.kind == TargetKind::Static && !target.imported && !is_empty_archive(target)
+}
+
 fn is_empty_archive(target: &Target) -> bool {
 	matches!(target.kind, TargetKind::Static | TargetKind::Object)
 		&& !target.sources.iter().any(|source| is_compilable(source))
@@ -167,6 +171,7 @@ impl Resolver<'_> {
 			project: self.project,
 			language: self.language.name(),
 			link_context,
+			artifacts: false,
 		}
 	}
 

@@ -9,6 +9,7 @@ pub struct Genex<'a> {
 	pub project: &'a Project,
 	pub language: &'a str,
 	pub link_context: bool,
+	pub artifacts: bool,
 }
 
 impl Genex<'_> {
@@ -141,6 +142,7 @@ impl Genex<'_> {
 				}
 				Ok(join_list(&seen))
 			}
+			"TARGET_FILE" if self.artifacts => self.artifact_reference(first()),
 			"SEMICOLON" => Ok(";".to_string()),
 			"COMMA" => Ok(",".to_string()),
 			"ANGLE-R" => Ok(">".to_string()),
@@ -149,6 +151,23 @@ impl Genex<'_> {
 					.with_help("expressions that need build outputs or properties of other targets are not evaluated"),
 			),
 		}
+	}
+
+	fn artifact_reference(&self, name: &str) -> Result<String> {
+		let target = self
+			.project
+			.target(name)
+			.ok_or_else(|| CmakeError::evaluation(format!("$<TARGET_FILE:{name}> names no target")))?;
+		let produces_file = crate::usage::is_archive_target(target)
+			|| (target.kind == crate::model::TargetKind::Executable && !target.imported);
+		if !produces_file {
+			return Err(CmakeError::unsupported(format!(
+				"$<TARGET_FILE:{name}> needs the file of a {}, which is not supported",
+				target.kind.name()
+			))
+			.with_help("only static libraries and executables that forge builds have a file that commands can consume"));
+		}
+		Ok(format!("{{artifact:{}}}", target.name))
 	}
 
 	fn config_matches(&self, arguments: &[String], has_argument: bool) -> String {
@@ -242,6 +261,7 @@ mod tests {
 			project: &project,
 			language,
 			link_context: false,
+			artifacts: false,
 		}
 		.evaluate(text)
 	}
