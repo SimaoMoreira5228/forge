@@ -111,6 +111,8 @@ impl Engine {
 			resolving: transport.is_some(),
 			..Default::default()
 		};
+		let archives: std::sync::Arc<dyn forge_script::host::ArchiveFetcher> =
+			std::sync::Arc::new(crate::store::archives::StoreArchives::new(crate::store::Store::open(), false));
 		let LoadedWorkspace {
 			graph,
 			decls,
@@ -124,7 +126,8 @@ impl Engine {
 				.platforms(&config.platforms)
 				.bootstrap(cells.workspace_scripts())
 				.cells(&config.cell)
-				.frontends(&config.frontend),
+				.frontends(&config.frontend)
+				.archives(archives),
 			&resolution,
 		);
 

@@ -526,6 +526,7 @@ impl<'a> Planner<'a> {
 			includes,
 			defines: decl.defines.clone(),
 			flags: decl.flags.clone(),
+			source_flags: decl.source_flags.clone(),
 			standard: decl
 				.standard
 				.clone()

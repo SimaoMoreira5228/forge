@@ -181,6 +181,12 @@ fn compile_one(ctx, src, module_flags) {
 	for flag in ctx.flags {
 		args.push(flag);
 	}
+	let extra_flags = ctx.source_flags[src];
+	if extra_flags != () {
+		for flag in extra_flags {
+			args.push(flag);
+		}
+	}
 	args.push("-MD");
 	args.push("-MF");
 	args.push(depfile);

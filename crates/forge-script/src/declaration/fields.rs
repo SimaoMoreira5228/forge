@@ -66,6 +66,13 @@ impl FieldsBuilder {
 		Ok(())
 	}
 
+	pub fn source_flags(&mut self, source: String, flags: Vec<String>) -> Result<(), ForgeDiagnostic> {
+		self.check("source_flags")?;
+		self.decl.fields_set.insert("source_flags".into());
+		self.decl.source_flags.entry(source).or_default().extend(flags);
+		Ok(())
+	}
+
 	pub fn dependency(&mut self, label: String, edge: forge_core::DependencyEdge) -> Result<(), ForgeDiagnostic> {
 		self.check("deps")?;
 		self.decl.fields_set.insert("deps".into());

@@ -109,6 +109,28 @@ fn apply_field(
 			.map_err(|e| ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("invalid metadata: {e}")))?;
 		return builder.metadata(metadata);
 	}
+	if key == "source_flags" {
+		let table = value.as_table_like().ok_or_else(|| {
+			ForgeDiagnostic::error(
+				codes::script::WRONG_TYPE,
+				"field `source_flags` expects a table of source to flag lists",
+			)
+		})?;
+		for (source, item) in table.iter() {
+			let array = item.as_array().ok_or_else(|| {
+				ForgeDiagnostic::error(
+					codes::script::WRONG_TYPE,
+					format!("`source_flags` entry `{source}` expects a list of flags"),
+				)
+			})?;
+			let mut flags = Vec::new();
+			for element in array.iter() {
+				flags.push(expect_string(element, key)?);
+			}
+			builder.source_flags(source.to_string(), flags)?;
+		}
+		return Ok(());
+	}
 	if let Some(array) = value.as_array() {
 		if key == "visibility" {
 			let mut patterns = Vec::new();

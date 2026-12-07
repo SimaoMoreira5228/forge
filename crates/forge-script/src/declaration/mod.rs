@@ -63,6 +63,7 @@ impl TargetKind {
 				"includes",
 				"defines",
 				"flags",
+				"source_flags",
 				"compiler",
 				"standard",
 				"system_libs",
@@ -132,6 +133,7 @@ pub struct TargetDecl {
 	pub includes: Vec<String>,
 	pub defines: Vec<String>,
 	pub flags: Vec<String>,
+	pub source_flags: std::collections::BTreeMap<String, Vec<String>>,
 	pub compiler: Option<String>,
 	pub standard: Option<String>,
 	pub system_libs: Vec<String>,
@@ -174,6 +176,9 @@ impl TargetDecl {
 		}
 		if set("defines") {
 			self.defines = overlay.defines.clone();
+		}
+		if set("source_flags") {
+			self.source_flags = overlay.source_flags.clone();
 		}
 		if set("flags") {
 			self.flags = overlay.flags.clone();
@@ -259,6 +264,7 @@ impl TargetDecl {
 			includes: vec![],
 			defines: vec![],
 			flags: vec![],
+			source_flags: Default::default(),
 			compiler: None,
 			standard: None,
 			system_libs: vec![],

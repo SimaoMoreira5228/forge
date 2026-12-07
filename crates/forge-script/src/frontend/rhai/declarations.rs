@@ -222,6 +222,21 @@ fn apply_dynamic(builder: &mut FieldsBuilder, key: &str, value: &Dynamic) -> Res
 		}
 	}
 	if let Some(map) = value.clone().try_cast::<Map>() {
+		if key == "source_flags" {
+			for (source, flags) in map {
+				let list = flags.try_cast::<rhai::Array>().ok_or_else(|| {
+					ForgeDiagnostic::error(103, format!("`source_flags` entry `{source}` must be a list of strings"))
+				})?;
+				let mut texts = Vec::new();
+				for flag in list {
+					texts.push(flag.into_string().map_err(|_| {
+						ForgeDiagnostic::error(103, format!("`source_flags` entry `{source}` must hold strings"))
+					})?);
+				}
+				builder.source_flags(source.to_string(), texts)?;
+			}
+			return Ok(());
+		}
 		if key == "env" {
 			for (k, v) in map {
 				let text = v

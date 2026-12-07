@@ -237,3 +237,17 @@ fn empty_target_table_is_rejected() {
 	let err = parse_forge_toml("[binary.a]\nsrcs=[\"a.c\"]\n\n[binary.a.target]\n").unwrap_err();
 	assert!(format!("{err}").contains("no platform matchers"));
 }
+
+#[test]
+fn source_flags_attach_flag_lists_to_individual_sources() {
+	let text = r#"
+[library.simd]
+srcs = ["a.c", "b.c"]
+
+[library.simd.source_flags]
+"a.c" = ["-mssse3", "-fno-lto"]
+"#;
+	let decls = parse_forge_toml(text).unwrap();
+	assert_eq!(decls[0].source_flags["a.c"], vec!["-mssse3", "-fno-lto"]);
+	assert!(!decls[0].source_flags.contains_key("b.c"));
+}

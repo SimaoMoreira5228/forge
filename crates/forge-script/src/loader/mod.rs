@@ -38,6 +38,7 @@ pub struct LoadInputs<'a> {
 	bootstrap: &'a [(String, String)],
 	cell_configs: Option<&'a BTreeMap<String, toml::Table>>,
 	frontend_configs: Option<&'a BTreeMap<String, toml::Table>>,
+	archives: Option<std::sync::Arc<dyn crate::host::ArchiveFetcher>>,
 }
 
 static NO_PLATFORMS: BTreeMap<String, forge_core::Platform> = BTreeMap::new();
@@ -53,6 +54,7 @@ impl<'a> LoadInputs<'a> {
 			bootstrap: &[],
 			cell_configs: None,
 			frontend_configs: None,
+			archives: None,
 		}
 	}
 
@@ -73,6 +75,11 @@ impl<'a> LoadInputs<'a> {
 
 	pub fn frontends(mut self, configs: &'a BTreeMap<String, toml::Table>) -> Self {
 		self.frontend_configs = Some(configs);
+		self
+	}
+
+	pub fn archives(mut self, fetcher: std::sync::Arc<dyn crate::host::ArchiveFetcher>) -> Self {
+		self.archives = Some(fetcher);
 		self
 	}
 
@@ -140,6 +147,7 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 		platform,
 		resolution,
 		configs: inputs.frontend_configs(),
+		archives: inputs.archives.clone(),
 	};
 	for pkg in packages {
 		let text = match std::fs::read_to_string(&pkg.file) {

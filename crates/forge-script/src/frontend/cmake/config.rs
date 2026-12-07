@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use forge_cmake::{Environment, ImportedTarget, Package};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 use serde::Deserialize;
+
+use super::probe::HostProbeRunner;
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -11,10 +14,17 @@ struct RawConfig {
 	compiler: Option<String>,
 	compiler_version: Option<String>,
 	build_type: Option<String>,
+	probe_mode: Option<String>,
+	c_compiler: Option<String>,
+	cxx_compiler: Option<String>,
+	#[serde(default)]
+	probes: BTreeMap<String, toml::Value>,
 	#[serde(default)]
 	cache: BTreeMap<String, toml::Value>,
 	#[serde(default)]
 	packages: BTreeMap<String, RawPackage>,
+	#[serde(default)]
+	fetch: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -79,6 +89,15 @@ pub fn environment(workspace: &Path, package: &str, table: Option<&toml::Table>)
 		environment.cache.insert(name.clone(), cache_value(&name, &value)?);
 	}
 
+	for (name, value) in raw.probes {
+		environment.probes.insert(name.clone(), cache_value(&name, &value)?);
+	}
+	configure_probe_runner(&mut environment, raw.probe_mode.as_deref(), raw.c_compiler, raw.cxx_compiler)?;
+
+	for (name, directory) in raw.fetch {
+		environment.fetch.insert(name.to_ascii_lowercase(), directory);
+	}
+
 	for (name, package) in raw.packages {
 		environment.packages.insert(
 			name,
@@ -94,6 +113,30 @@ pub fn environment(workspace: &Path, package: &str, table: Option<&toml::Table>)
 		);
 	}
 	Ok(environment)
+}
+
+fn configure_probe_runner(
+	environment: &mut Environment,
+	mode: Option<&str>,
+	c_compiler: Option<String>,
+	cxx_compiler: Option<String>,
+) -> Result<(), ForgeDiagnostic> {
+	match mode.unwrap_or("declared") {
+		"declared" => Ok(()),
+		"host" => {
+			let runner = HostProbeRunner::new(
+				c_compiler.unwrap_or_else(|| "cc".to_string()),
+				cxx_compiler.unwrap_or_else(|| "c++".to_string()),
+			);
+			environment.probe_runner = Some(Arc::new(runner));
+			Ok(())
+		}
+		other => Err(ForgeDiagnostic::error(
+			codes::script::WRONG_TYPE,
+			format!("[frontend.cmake] probe_mode `{other}` is unknown"),
+		)
+		.with_help("use \"declared\" (results come from [frontend.cmake.probes]) or \"host\" (run the system compiler)")),
+	}
 }
 
 fn cache_value(name: &str, value: &toml::Value) -> Result<String, ForgeDiagnostic> {
@@ -151,6 +194,13 @@ mod tests {
 			environment.packages["libzstd"].module.as_ref().unwrap().include_dirs,
 			vec!["/usr/include"]
 		);
+	}
+
+	#[test]
+	fn fetch_directories_are_keyed_by_lowercase_content_name() {
+		let config = table("[fetch]\nZlib_Ng = \"third_party/zlib-ng\"\n");
+		let environment = environment(Path::new("/w"), "", Some(&config)).unwrap();
+		assert_eq!(environment.fetch["zlib_ng"], "third_party/zlib-ng");
 	}
 
 	#[test]

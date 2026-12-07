@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use forge_cmake::{Project, Resolved, TargetKind, language_of, paths};
+use forge_cmake::{Language, Project, Resolved, TargetKind, is_assembly, is_compilable, language_of, paths};
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
 use crate::declaration::{FieldsBuilder, TargetDecl, TargetKind as DeclKind};
@@ -29,7 +29,7 @@ fn lower_target(
 	headers: &mut HeaderIndex,
 ) -> Result<TargetDecl, ForgeDiagnostic> {
 	let kind = match target.kind {
-		TargetKind::Static => DeclKind::Library,
+		TargetKind::Static | TargetKind::Object => DeclKind::Library,
 		TargetKind::Executable => DeclKind::Binary,
 		other => return Err(unsupported_kind(project, target, other)),
 	};
@@ -42,12 +42,19 @@ fn lower_target(
 	};
 
 	let mut sources = Vec::new();
+	let mut source_flags: Vec<(String, Vec<String>)> = Vec::new();
 	let mut header_files: Vec<String> = Vec::new();
 	for source in &target.sources {
-		reject_per_source_options(project, target, source)?;
-		if language_of(source).is_some() {
+		if is_compilable(source) {
 			sources.push(relative(source));
+			let flags = per_source_flags(project, source);
+			if !flags.is_empty() {
+				source_flags.push((relative(source), flags));
+			}
 			header_files.extend(headers.next_to(source));
+			if !is_assembly(source) {
+				header_files.push(source.clone());
+			}
 		} else if is_header(source) {
 			header_files.push(source.clone());
 		} else {
@@ -62,7 +69,13 @@ fn lower_target(
 	header_files.sort();
 	header_files.dedup();
 
+	let only_c = |sources: &[String]| {
+		sources
+			.iter()
+			.all(|source| matches!(language_of(source), Some(Language::C)) || is_assembly(source))
+	};
 	let mut builder = FieldsBuilder::new(kind, target.name.clone())?;
+	let c_only = only_c(&sources);
 	builder.string_list("srcs", sources)?;
 	builder.string_list("hdrs", header_files.iter().map(|path| relative(path)).collect())?;
 	builder.string_list(
@@ -71,6 +84,9 @@ fn lower_target(
 	)?;
 	builder.string_list("defines", target.definitions.clone())?;
 	builder.string_list("flags", target.options.clone())?;
+	for (source, flags) in source_flags {
+		builder.source_flags(source, flags)?;
+	}
 	for dependency in &target.dependencies {
 		builder.dependency(dependency.clone(), forge_core::DependencyEdge::Hard)?;
 	}
@@ -80,6 +96,8 @@ fn lower_target(
 	}
 	if let Some(standard) = &target.standard {
 		builder.string("standard", standard.clone())?;
+	} else if c_only {
+		builder.string("standard", "gnu17".to_string())?;
 	}
 	builder.finish()
 }
@@ -122,21 +140,14 @@ fn unsupported_source(project: &Project, target: &Resolved, source: &str) -> For
 	.with_help("only .c, .cc, .cpp, .cxx sources and common header extensions are supported")
 }
 
-fn reject_per_source_options(project: &Project, target: &Resolved, source: &str) -> Result<(), ForgeDiagnostic> {
+fn per_source_flags(project: &Project, source: &str) -> Vec<String> {
 	let Some(properties) = project.source_properties.get(source) else {
-		return Ok(());
+		return Vec::new();
 	};
-	if properties.definitions.is_empty() && properties.options.is_empty() {
-		return Ok(());
-	}
-	Err(ForgeDiagnostic::error(
-		codes::script::CMAKE_UNSUPPORTED,
-		format!(
-			"per-source compile options on `{source}` are not supported{}",
-			definition_site(project, target)
-		),
-	)
-	.with_help("move the source into its own library so the options can apply to the whole target"))
+
+	let mut flags: Vec<String> = properties.definitions.iter().map(|define| format!("-D{define}")).collect();
+	flags.extend(properties.options.iter().cloned());
+	flags
 }
 
 struct HeaderIndex<'a> {
@@ -152,18 +163,9 @@ impl<'a> HeaderIndex<'a> {
 		}
 	}
 
-	fn next_to(&self, source: &str) -> Vec<String> {
+	fn next_to(&mut self, source: &str) -> Vec<String> {
 		let directory = paths::parent(source);
-		let Ok(entries) = std::fs::read_dir(self.workspace.join(&directory)) else {
-			return Vec::new();
-		};
-		entries
-			.flatten()
-			.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-			.map(|entry| entry.file_name().to_string_lossy().into_owned())
-			.filter(|name| is_header(name))
-			.map(|name| paths::join(&directory, &name))
-			.collect()
+		self.under(&directory)
 	}
 
 	fn under(&mut self, directory: &str) -> Vec<String> {

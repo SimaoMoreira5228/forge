@@ -29,6 +29,7 @@ pub struct FrontendContext<'a> {
 	pub platform: &'a forge_core::Platform,
 	pub resolution: &'a ResolutionContext,
 	pub configs: &'a std::collections::BTreeMap<String, ::toml::Table>,
+	pub archives: Option<std::sync::Arc<dyn crate::host::ArchiveFetcher>>,
 }
 
 #[derive(Debug, Clone)]

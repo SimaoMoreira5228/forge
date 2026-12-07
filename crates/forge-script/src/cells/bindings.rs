@@ -193,6 +193,16 @@ pub(super) fn context_map(session: &CellSession, component: Option<&ComponentVie
 	insert_list(&mut ctx, "includes", &component.includes);
 	insert_list(&mut ctx, "defines", &component.defines);
 	insert_list(&mut ctx, "flags", &component.flags);
+	let mut source_flags = Map::new();
+	for (source, flags) in &component.source_flags {
+		let mut list = Map::new();
+		list.insert(
+			"flags".into(),
+			Dynamic::from(flags.iter().cloned().map(Dynamic::from).collect::<rhai::Array>()),
+		);
+		source_flags.insert(source.as_str().into(), list.remove("flags").unwrap_or_default());
+	}
+	ctx.insert("source_flags".into(), Dynamic::from(source_flags));
 	insert_str(&mut ctx, "standard", component.standard.as_deref().unwrap_or(""));
 	insert_list(&mut ctx, "system_libs", &component.system_libs);
 	insert_list(&mut ctx, "run_args", &component.run_args);

@@ -1,3 +1,4 @@
+pub mod archives;
 pub mod hasher;
 pub mod lock;
 pub mod publish;

@@ -42,6 +42,7 @@ pub struct ComponentView {
 	pub includes: Vec<String>,
 	pub defines: Vec<String>,
 	pub flags: Vec<String>,
+	pub source_flags: BTreeMap<String, Vec<String>>,
 	pub standard: Option<String>,
 	pub system_libs: Vec<String>,
 	pub run_args: Vec<String>,

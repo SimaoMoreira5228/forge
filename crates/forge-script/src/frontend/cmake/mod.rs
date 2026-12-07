@@ -1,6 +1,8 @@
+mod archives;
 mod config;
 mod diagnostics;
 mod lower;
+mod probe;
 
 use forge_diagnostics::ForgeDiagnostic;
 
@@ -24,7 +26,8 @@ impl Frontend for CmakeFrontend {
 		source: &PackageSource,
 		_text: &str,
 	) -> Result<Vec<PackageOutput>, ForgeDiagnostic> {
-		let environment = config::environment(context.workspace, &source.package, context.configs.get("cmake"))?;
+		let mut environment = config::environment(context.workspace, &source.package, context.configs.get("cmake"))?;
+		environment.downloader = context.archives.clone().map(archives::downloader);
 		let project = forge_cmake::evaluate(&environment).map_err(diagnostics::to_diagnostic)?;
 		let resolved = forge_cmake::resolve_all(&project, &environment).map_err(diagnostics::to_diagnostic)?;
 		let targets = lower::lower(&project, &resolved, context.workspace, &source.package)?;

@@ -57,6 +57,7 @@ pub fn collect_generated_dirs(inputs: &LoadInputs) -> Vec<DynamicDir> {
 		platform: inputs.platform,
 		resolution: &resolution,
 		configs: inputs.frontend_configs(),
+		archives: inputs.archives.clone(),
 	};
 	for pkg in inputs.packages {
 		let Ok(text) = std::fs::read_to_string(&pkg.file) else {
