@@ -37,7 +37,12 @@ impl Interpreter<'_> {
 				self.vars.cache_set("BUILD_TESTING", "ON");
 				Ok(true)
 			}
-			"CPack" | "FetchContent" | "CMakeDependentOption" | "CMakePackageConfigHelpers" | "FeatureSummary" => Ok(true),
+			"CPack"
+			| "GoogleTest"
+			| "FetchContent"
+			| "CMakeDependentOption"
+			| "CMakePackageConfigHelpers"
+			| "FeatureSummary" => Ok(true),
 			"CheckCCompilerFlag"
 			| "CheckCXXCompilerFlag"
 			| "CheckCSourceCompiles"

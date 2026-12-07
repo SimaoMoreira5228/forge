@@ -515,6 +515,9 @@ fn include(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()>
 
 fn locate_include(interpreter: &mut Interpreter, target: &str) -> Result<Option<String>> {
 	if paths::is_absolute(target) {
+		if target.ends_with("/scripts/cmake/doctest.cmake") {
+			return Ok(Some(String::new()));
+		}
 		let path = interpreter.to_workspace(target);
 		return Ok(interpreter.workspace_path(&path).is_file().then_some(path));
 	}

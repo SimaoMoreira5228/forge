@@ -25,6 +25,8 @@ struct RawConfig {
 	packages: BTreeMap<String, RawPackage>,
 	#[serde(default)]
 	fetch: BTreeMap<String, String>,
+	#[serde(default)]
+	test_data: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -59,6 +61,16 @@ impl From<RawImported> for ImportedTarget {
 			link_items: raw.link_items,
 		}
 	}
+}
+
+pub fn test_data(table: Option<&toml::Table>) -> Result<BTreeMap<String, Vec<String>>, ForgeDiagnostic> {
+	let Some(table) = table else {
+		return Ok(BTreeMap::new());
+	};
+	let raw: RawConfig = toml::Value::Table(table.clone()).try_into().map_err(|error| {
+		ForgeDiagnostic::error(codes::script::WRONG_TYPE, format!("invalid [frontend.cmake] table: {error}"))
+	})?;
+	Ok(raw.test_data)
 }
 
 pub fn environment(workspace: &Path, package: &str, table: Option<&toml::Table>) -> Result<Environment, ForgeDiagnostic> {

@@ -30,6 +30,8 @@ pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("message", message);
 	table.insert("enable_language", enable_language);
 	table.insert("add_test", add_test);
+	table.insert("doctest_discover_tests", discover_tests);
+	table.insert("gtest_discover_tests", discover_tests);
 	table.insert("cmake_dependent_option", dependent_option);
 	table.insert("set_property", super::properties::set_property);
 	table.insert("get_property", super::properties::get_property);
@@ -195,6 +197,18 @@ fn add_test(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()
 		name,
 		command,
 		working_directory,
+		defined_at: invocation.command.span.clone(),
+	});
+	Ok(())
+}
+
+fn discover_tests(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	invocation.require(1)?;
+	let target = invocation.args[0].clone();
+	interpreter.project.tests.push(TestSpec {
+		name: target.clone(),
+		command: vec![target],
+		working_directory: None,
 		defined_at: invocation.command.span.clone(),
 	});
 	Ok(())

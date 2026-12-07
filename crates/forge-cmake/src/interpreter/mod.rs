@@ -152,13 +152,11 @@ impl<'a> Interpreter<'a> {
 
 	pub(crate) fn include_directory_with(&mut self, source: &str, binary: &str, exclude: bool) -> Result<()> {
 		let entry = paths::join(source, "CMakeLists.txt");
+		self.vars.push_frame();
 		self.enter_directory(source, binary);
 		if exclude {
 			self.directory_mut().state.exclude_from_all = true;
 		}
-		self.vars.push_frame();
-		self.vars.set("CMAKE_CURRENT_SOURCE_DIR", self.absolute(source));
-		self.vars.set("CMAKE_CURRENT_BINARY_DIR", self.absolute(binary));
 		let result = self.run_file(&entry);
 		self.vars.pop_frame();
 		self.leave_directory();

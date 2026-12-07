@@ -8,6 +8,9 @@ license.workspace = true
 [dependencies]
 miette.workspace = true
 regex.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+md-5.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

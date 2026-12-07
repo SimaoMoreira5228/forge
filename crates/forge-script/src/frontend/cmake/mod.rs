@@ -1,5 +1,6 @@
 mod archives;
 mod config;
+mod data;
 mod diagnostics;
 mod lower;
 mod probe;
@@ -30,7 +31,8 @@ impl Frontend for CmakeFrontend {
 		environment.downloader = context.archives.clone().map(archives::downloader);
 		let project = forge_cmake::evaluate(&environment).map_err(diagnostics::to_diagnostic)?;
 		let resolved = forge_cmake::resolve_all(&project, &environment).map_err(diagnostics::to_diagnostic)?;
-		let targets = lower::lower(&project, &resolved, context.workspace, &source.package)?;
+		let test_data = config::test_data(context.configs.get("cmake"))?;
+		let targets = lower::lower(&project, &resolved, context.workspace, &source.package, &test_data)?;
 
 		Ok(vec![PackageOutput {
 			package: source.package.clone(),

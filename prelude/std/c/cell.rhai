@@ -182,7 +182,7 @@ fn compile_one(ctx, src, module_flags) {
 		args.push(flag);
 	}
 	let extra_flags = ctx.source_flags[src];
-	if extra_flags != () {
+	if extra_flags !=() {
 		for flag in extra_flags {
 			args.push(flag);
 		}

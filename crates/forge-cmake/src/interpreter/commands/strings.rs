@@ -78,11 +78,32 @@ fn string(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> 
 			let [input, output] = expect(rest, "MAKE_C_IDENTIFIER")?;
 			interpreter.vars.set(output, make_c_identifier(input));
 		}
+		"MD5" | "SHA1" | "SHA224" | "SHA256" | "SHA384" | "SHA512" => {
+			let [output, input] = expect(rest, subcommand)?;
+			interpreter.vars.set(output, digest(subcommand, input));
+		}
 		other => {
 			return Err(CmakeError::unsupported(format!("string({other}) is not supported")));
 		}
 	}
 	Ok(())
+}
+
+fn digest(algorithm: &str, input: &str) -> String {
+	use md5::Md5;
+	use sha1::Sha1;
+	use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
+
+	let bytes = input.as_bytes();
+	let raw: Vec<u8> = match algorithm {
+		"MD5" => Md5::digest(bytes).to_vec(),
+		"SHA1" => Sha1::digest(bytes).to_vec(),
+		"SHA224" => Sha224::digest(bytes).to_vec(),
+		"SHA256" => Sha256::digest(bytes).to_vec(),
+		"SHA384" => Sha384::digest(bytes).to_vec(),
+		_ => Sha512::digest(bytes).to_vec(),
+	};
+	raw.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn wrong(subcommand: &str) -> CmakeError {

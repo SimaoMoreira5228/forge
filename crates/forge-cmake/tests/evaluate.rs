@@ -132,7 +132,7 @@ fn options_come_from_the_cache_and_environment_presets() {
 }
 
 #[test]
-fn directory_level_commands_initialize_later_targets_only() {
+fn directory_level_options_reach_earlier_targets_but_variables_do_not() {
 	let tree = Tree::new("directory");
 	tree.file(
 		"CMakeLists.txt",
@@ -140,7 +140,10 @@ fn directory_level_commands_initialize_later_targets_only() {
 	);
 
 	let project = evaluate(&tree.environment()).unwrap();
-	assert!(project.target("before").unwrap().build.options.is_empty());
+	let before = project.target("before").unwrap();
+	assert_eq!(before.build.options, vec!["-Wall"]);
+	assert_eq!(before.build.definitions, vec!["GLOBAL"]);
+	assert!(!before.properties.contains_key("CXX_STANDARD"));
 	let after = project.target("after").unwrap();
 	assert_eq!(after.build.options, vec!["-Wall"]);
 	assert_eq!(after.build.definitions, vec!["GLOBAL"]);
@@ -269,4 +272,37 @@ fn custom_targets_are_inert_unless_built_by_default() {
 	tree.file("CMakeLists.txt", "project(c)\nadd_custom_target(gen ALL COMMAND true)\n");
 	let error = evaluate(&tree.environment()).unwrap_err();
 	assert!(error.message.contains("`gen` ALL"), "{}", error.message);
+}
+
+#[test]
+fn string_hashes_and_discovered_tests_are_recorded() {
+	let tree = Tree::new("hashes");
+	tree.file(
+		"CMakeLists.txt",
+		"cmake_minimum_required(VERSION 3.25)\nproject(demo LANGUAGES CXX)\n\
+		 string(SHA1 digest abc)\nstring(MD5 sum abc)\n\
+		 add_executable(suite main.cpp)\ndoctest_discover_tests(suite)\n\
+		 add_subdirectory(sub)\nadd_executable(after main.cpp)\n\
+		 target_compile_definitions(after PRIVATE DIGEST=${digest} SUM=${sum} SUB=${SUB_DIR})\n",
+	);
+	tree.file("sub/CMakeLists.txt", "set(SUB_DIR inner)\n");
+	tree.file("main.cpp", "int main() {}\n");
+
+	let project = evaluate(&tree.environment()).unwrap();
+	let after = project.target("after").unwrap();
+	assert!(
+		after
+			.build
+			.definitions
+			.contains(&"DIGEST=a9993e364706816aba3e25717850c26c9cd0d89d".to_string())
+	);
+	assert!(
+		after
+			.build
+			.definitions
+			.contains(&"SUM=900150983cd24fb0d6963f7d28e17f72".to_string())
+	);
+	assert!(after.build.definitions.contains(&"SUB=".to_string()));
+	assert_eq!(project.tests.len(), 1);
+	assert_eq!(project.tests[0].command, vec!["suite".to_string()]);
 }

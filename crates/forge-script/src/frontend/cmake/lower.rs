@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use forge_cmake::{Language, Project, Resolved, TargetKind, is_assembly, is_compilable, language_of, paths};
@@ -13,13 +13,67 @@ pub fn lower(
 	resolved: &[Resolved],
 	workspace: &Path,
 	package: &str,
+	test_data: &BTreeMap<String, Vec<String>>,
 ) -> Result<Vec<TargetDecl>, ForgeDiagnostic> {
 	let mut headers = HeaderIndex::new(workspace);
+	let tests = executable_tests(project)?;
 	let mut declarations = Vec::new();
 	for target in resolved {
-		declarations.push(lower_target(project, target, package, &mut headers)?);
+		let arguments = tests.get(target.name.as_str());
+		let mut declaration = lower_target(project, target, package, &mut headers, arguments)?;
+		if arguments.is_some() {
+			let files = test_data
+				.get(&target.name)
+				.into_iter()
+				.flatten()
+				.flat_map(|entry| super::data::expand(workspace, entry));
+			declaration.data.extend(files.map(std::path::PathBuf::from));
+		}
+		declarations.push(declaration);
 	}
 	Ok(declarations)
+}
+
+fn executable_tests(project: &Project) -> Result<HashMap<&str, Vec<String>>, ForgeDiagnostic> {
+	let mut tests: HashMap<&str, Vec<String>> = HashMap::new();
+	for test in &project.tests {
+		let unsupported = |message: String| {
+			ForgeDiagnostic::error(
+				codes::script::CMAKE_UNSUPPORTED,
+				format!("{message} (defined at {})", test.defined_at),
+			)
+			.with_help("forge runs tests that execute a built executable target")
+		};
+
+		let command = test.command.first().map(String::as_str).unwrap_or_default();
+		let executable = project
+			.target(command)
+			.filter(|target| target.kind == TargetKind::Executable && !target.imported)
+			.ok_or_else(|| {
+				unsupported(format!(
+					"test `{}` runs `{command}`, which is not an executable target",
+					test.name
+				))
+			})?;
+		if test.working_directory.is_some() {
+			return Err(unsupported(format!("test `{}` sets a working directory", test.name)));
+		}
+
+		let arguments: Vec<String> = test.command[1..].to_vec();
+		match tests.get(executable.name.as_str()) {
+			Some(existing) if *existing != arguments => {
+				return Err(unsupported(format!(
+					"executable `{}` is registered as several tests with different arguments",
+					executable.name
+				)));
+			}
+			Some(_) => {}
+			None => {
+				tests.insert(executable.name.as_str(), arguments);
+			}
+		}
+	}
+	Ok(tests)
 }
 
 fn lower_target(
@@ -27,9 +81,11 @@ fn lower_target(
 	target: &Resolved,
 	package: &str,
 	headers: &mut HeaderIndex,
+	test_arguments: Option<&Vec<String>>,
 ) -> Result<TargetDecl, ForgeDiagnostic> {
 	let kind = match target.kind {
 		TargetKind::Static | TargetKind::Object => DeclKind::Library,
+		TargetKind::Executable if test_arguments.is_some() => DeclKind::Test,
 		TargetKind::Executable => DeclKind::Binary,
 		other => return Err(unsupported_kind(project, target, other)),
 	};
@@ -82,15 +138,20 @@ fn lower_target(
 		"includes",
 		target.include_dirs.iter().map(|dir| relative(&dir.path)).collect(),
 	)?;
-	builder.string_list("defines", target.definitions.clone())?;
-	builder.string_list("flags", target.options.clone())?;
+	let root = format!("{}/", headers.workspace.to_string_lossy().trim_end_matches('/'));
+	let relocate = |values: &[String]| -> Vec<String> { values.iter().map(|value| value.replace(&root, "")).collect() };
+	builder.string_list("defines", relocate(&target.definitions))?;
+	builder.string_list("flags", relocate(&target.options))?;
 	for (source, flags) in source_flags {
 		builder.source_flags(source, flags)?;
 	}
 	for dependency in &target.dependencies {
 		builder.dependency(dependency.clone(), forge_core::DependencyEdge::Hard)?;
 	}
-	if kind == DeclKind::Binary {
+	if let Some(arguments) = test_arguments {
+		builder.string_list("args", arguments.clone())?;
+	}
+	if kind != DeclKind::Library {
 		builder.string_list("system_libs", target.system_libs.clone())?;
 		builder.string_list("link_flags", target.link_options.clone())?;
 	}
