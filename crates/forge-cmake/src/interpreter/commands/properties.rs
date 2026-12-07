@@ -1,7 +1,6 @@
+use super::Invocation;
 use crate::error::{CmakeError, Result};
 use crate::expand::join_list;
-
-use super::Invocation;
 use crate::interpreter::Interpreter;
 
 pub fn set_property(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {

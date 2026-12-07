@@ -143,6 +143,15 @@ impl Genex<'_> {
 				Ok(join_list(&seen))
 			}
 			"TARGET_FILE" if self.artifacts => self.artifact_reference(first()),
+			"TARGET_PROPERTY" => {
+				let [target, property] = arguments else {
+					return Err(CmakeError::syntax("$<TARGET_PROPERTY:target,property> needs two arguments"));
+				};
+				if !self.project.has_target(target) {
+					return Err(CmakeError::evaluation(format!("$<TARGET_PROPERTY:{target}> names no target")));
+				}
+				Ok(self.project.property(target, property).unwrap_or_default())
+			}
 			"SEMICOLON" => Ok(";".to_string()),
 			"COMMA" => Ok(",".to_string()),
 			"ANGLE-R" => Ok(">".to_string()),

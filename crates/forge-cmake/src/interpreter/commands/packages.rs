@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::environment::{ImportedTarget, Package};
 use crate::error::{CmakeError, Result};
-use crate::model::{IncludeDir, TargetKind};
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
+use crate::model::{IncludeDir, TargetKind};
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("find_package", find_package);
+	table.insert("find_program", find_program);
 	table.insert("pkg_check_modules", pkg_check_modules);
 	table.insert("pkg_search_module", pkg_check_modules);
 }
@@ -150,4 +150,69 @@ fn missing_package(name: &str, table: &str) -> CmakeError {
 	CmakeError::fatal(format!("required package `{name}` is not available")).with_help(format!(
 		"declare it in FORGE_ROOT, for example [frontend.cmake.{table}.{name}] with link_items and include_dirs"
 	))
+}
+
+fn find_program(interpreter: &mut Interpreter, invocation: &Invocation) -> Result<()> {
+	invocation.require(2)?;
+
+	let variable = invocation.args[0].clone();
+	let required = invocation.args.iter().any(|word| word == "REQUIRED");
+	let mut names: Vec<String> = Vec::new();
+	let mut mode = "NAMES";
+
+	for word in &invocation.args[1..] {
+		if is_program_option(word) {
+			mode = word.as_str();
+			continue;
+		}
+
+		if mode == "NAMES" {
+			names.push(word.clone());
+		}
+	}
+
+	if names.is_empty() {
+		names.push(invocation.args[1].clone());
+	}
+
+	let already_found = interpreter
+		.vars
+		.get(&variable)
+		.is_some_and(|value| !value.ends_with("-NOTFOUND"));
+	if already_found {
+		return Ok(());
+	}
+
+	let found = names.iter().find_map(|name| interpreter.env.programs.get(name).cloned());
+
+	match found {
+		Some(path) => interpreter.vars.cache_set(&variable, path),
+		None if required => return Err(missing_program(&names[0])),
+		None => interpreter.vars.cache_set(&variable, format!("{variable}-NOTFOUND")),
+	}
+
+	Ok(())
+}
+
+fn is_program_option(word: &str) -> bool {
+	matches!(
+		word,
+		"NAMES"
+			| "HINTS"
+			| "PATHS"
+			| "PATH_SUFFIXES"
+			| "DOC"
+			| "NAMES_PER_DIR"
+			| "REQUIRED"
+			| "NO_DEFAULT_PATH"
+			| "NO_CMAKE_PATH"
+			| "NO_SYSTEM_ENVIRONMENT_PATH"
+			| "QUIET"
+	)
+}
+
+fn missing_program(name: &str) -> CmakeError {
+	let message = format!("program `{name}` is not declared");
+	let help = format!("declare it with [frontend.cmake.programs] {name} = \"/path/to/{name}\"");
+	CmakeError::evaluation(message).with_help(help)
 }

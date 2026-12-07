@@ -171,7 +171,7 @@ impl Resolver<'_> {
 			project: self.project,
 			language: self.language.name(),
 			link_context,
-			artifacts: false,
+			artifacts: true,
 		}
 	}
 

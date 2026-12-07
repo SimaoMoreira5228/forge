@@ -111,7 +111,8 @@ set_target_properties(${LAST_LIB}_extra PROPERTIES OUTPUT_NAME "${PLATFORM}_${TO
 	let project = evaluate(&tree.environment()).unwrap();
 	assert_eq!(project.target("picked").unwrap().sources, vec!["a.c", "c.c"]);
 	let extra = project.target("picked_extra").unwrap();
-	assert_eq!(extra.properties["OUTPUT_NAME"], "linux_7_bbnbnb");
+	let platform = if cfg!(target_os = "linux") { "linux" } else { "other" };
+	assert_eq!(extra.properties["OUTPUT_NAME"], format!("{platform}_7_bbnbnb"));
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn file_glob_returns_sorted_workspace_relative_matches() {
 	let project = evaluate(&tree.environment()).unwrap();
 	let target = project.target("l").unwrap();
 	assert_eq!(target.sources, vec!["src/a.c", "src/b.c"]);
-	let root = tree.root.to_string_lossy();
+	let root = tree.root.to_string_lossy().replace('\\', "/");
 	let expected = format!("{root}/src/inner/x.h;{root}/src/y.h");
 	assert_eq!(target.properties["HEADERS"], expected);
 }

@@ -95,7 +95,7 @@ pub fn expand_glob(root: &Path, pattern: &str) -> std::io::Result<Vec<PathBuf>> 
 }
 
 pub fn toolchain_glob(root: &Path, pattern: &str) -> Result<Vec<String>, String> {
-	if Path::new(pattern).is_absolute() || pattern.split('/').any(|s| s == "..") {
+	if is_rooted(pattern) || pattern.split(['/', '\\']).any(|segment| segment == "..") {
 		return Err(format!("toolchain glob must stay inside the toolchain: {pattern}"));
 	}
 	expand_glob(root, pattern)
@@ -104,11 +104,14 @@ pub fn toolchain_glob(root: &Path, pattern: &str) -> Result<Vec<String>, String>
 }
 
 pub fn toolchain_read(root: &Path, path: &str) -> Result<String, String> {
-	let rel = Path::new(path);
-	if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+	if is_rooted(path) || path.split(['/', '\\']).any(|segment| segment == "..") {
 		return Err(format!("toolchain read must stay inside the toolchain: {path}"));
 	}
-	std::fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {}: {e}", root.join(rel).display()))
+	std::fs::read_to_string(root.join(path)).map_err(|e| format!("cannot read {}: {e}", root.join(path).display()))
+}
+
+fn is_rooted(path: &str) -> bool {
+	path.starts_with('/') || path.starts_with('\\') || Path::new(path).is_absolute()
 }
 
 #[cfg(test)]

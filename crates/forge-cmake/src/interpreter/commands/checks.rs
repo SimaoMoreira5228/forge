@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::split_list;
-use crate::probe::{ProbeLanguage, ProbeOutcome, ProbeRequest};
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
+use crate::probe::{ProbeLanguage, ProbeOutcome, ProbeRequest};
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("check_include_file", check_include_file);

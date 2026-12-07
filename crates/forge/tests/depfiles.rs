@@ -65,9 +65,8 @@ fn depfile_inputs_are_read_from_the_engine_workspace_not_cwd() {
 	);
 	std::fs::remove_file(dir.join(depfile)).unwrap();
 	std::fs::create_dir(dir.join(depfile)).unwrap();
-	let error = forge_engine::build::depfile::hashed_inputs(&dir, compile, &[])
-		.err()
-		.expect("directory depfile must fail hashing");
+	let error =
+		forge_engine::build::depfile::hashed_inputs(&dir, compile, &[]).expect_err("directory depfile must fail hashing");
 	assert!(error.to_string().contains("cannot read depfile"), "{error}");
 	std::fs::remove_dir_all(dir).unwrap();
 }

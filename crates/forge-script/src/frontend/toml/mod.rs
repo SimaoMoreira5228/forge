@@ -3,10 +3,9 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
+use forge_diagnostics::ForgeDiagnostic;
 pub use format::canonical;
 pub use parser::{interpolate, parse_forge_toml};
-
-use forge_diagnostics::ForgeDiagnostic;
 
 use super::{Formatter, Frontend, FrontendContext, FrontendOutput, PackageOutput};
 use crate::discovery::PackageSource;

@@ -238,8 +238,10 @@ fn is_binary(keyword: &str) -> bool {
 	matches!(
 		keyword,
 		"MATCHES"
-			| "LESS" | "GREATER"
-			| "EQUAL" | "LESS_EQUAL"
+			| "LESS"
+			| "GREATER"
+			| "EQUAL"
+			| "LESS_EQUAL"
 			| "GREATER_EQUAL"
 			| "STRLESS"
 			| "STRGREATER"

@@ -15,14 +15,13 @@ mod variables;
 
 use std::collections::HashMap;
 
+pub(super) use custom::generate as generate_file;
+pub(super) use generate::{resolve_output, write_generated};
+
+use super::Interpreter;
 use crate::ast::Command;
 use crate::condition::Operand;
 use crate::error::{CmakeError, Result};
-
-use super::Interpreter;
-
-pub(super) use custom::generate as generate_file;
-pub(super) use generate::{resolve_output, write_generated};
 
 pub type Handler = fn(&mut Interpreter, &Invocation) -> Result<()>;
 

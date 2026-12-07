@@ -10,10 +10,13 @@ srcs = ["${glob('crates/forge-engine/src/**/*.rs')}"]
 hdrs = ["${glob('crates/forge-engine/migrations/**/*')}"]
 deps = ["forge_core", "forge_diagnostics", "forge_script"]
 
+[library.forge_cmake]
+srcs = ["${glob('crates/forge-cmake/src/**/*.rs')}"]
+
 [library.forge_script]
 srcs = ["${glob('crates/forge-script/src/**/*.rs')}"]
 hdrs = ["${glob('prelude/**/*')}"]
-deps = ["forge_core", "forge_diagnostics"]
+deps = ["forge_core", "forge_diagnostics", "forge_cmake"]
 
 [binary.forge]
 srcs = ["${glob('crates/forge/src/**/*.rs')}"]

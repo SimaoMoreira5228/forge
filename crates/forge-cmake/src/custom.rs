@@ -40,7 +40,10 @@ pub fn resolve_custom(project: &Project, env: &Environment) -> Result<Vec<Custom
 			link_context: false,
 			artifacts: true,
 		},
-		root: format!("{}/", env.root.to_string_lossy().trim_end_matches('/')),
+		root: {
+			let root = paths::normalize(&env.root.to_string_lossy());
+			format!("{}/", root.trim_end_matches('/'))
+		},
 	};
 	resolver.resolve()
 }
@@ -223,7 +226,7 @@ impl Resolver<'_> {
 	}
 }
 
-fn collect_artifacts(text: &str, names: &mut Vec<String>) {
+pub fn collect_artifacts(text: &str, names: &mut Vec<String>) {
 	let mut rest = text;
 	while let Some(start) = rest.find(ARTIFACT_OPEN) {
 		let after = &rest[start + ARTIFACT_OPEN.len()..];

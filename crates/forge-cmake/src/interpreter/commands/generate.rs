@@ -3,12 +3,11 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::{Handler, Invocation};
 use crate::condition::is_false_constant;
 use crate::error::{CmakeError, Result};
-use crate::paths;
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
+use crate::paths;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("configure_file", configure_file);

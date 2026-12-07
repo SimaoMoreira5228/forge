@@ -1,10 +1,9 @@
 use std::rc::Rc;
 
+use super::{Flow, Interpreter};
 use crate::ast::{Command, Definition, Statement};
 use crate::error::{CmakeError, Result};
 use crate::expand::join_list;
-
-use super::{Flow, Interpreter};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Callable {

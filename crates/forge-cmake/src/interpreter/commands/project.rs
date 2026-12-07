@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::split_list;
-use crate::model::{Message, MessageLevel, TestSpec};
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
+use crate::model::{Message, MessageLevel, TestSpec};
 
 const IGNORED_COMMANDS: &[&str] = &[
 	"install",

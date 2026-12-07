@@ -1,12 +1,28 @@
 pub fn is_absolute(path: &str) -> bool {
-	path.starts_with('/')
+	if path.starts_with('/') || path.starts_with('\\') {
+		return true;
+	}
+
+	let bytes = path.as_bytes();
+	bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\')
 }
 
 pub fn normalize(path: &str) -> String {
-	let absolute = is_absolute(path);
+	let path = path.replace('\\', "/");
+	let (prefix, rest) = if let Some(rest) = path.strip_prefix("//") {
+		("//", rest)
+	} else if let Some((drive, rest)) = drive_prefix(&path) {
+		(drive, rest)
+	} else if let Some(rest) = path.strip_prefix('/') {
+		("/", rest)
+	} else {
+		("", path.as_str())
+	};
+
+	let absolute = !prefix.is_empty();
 	let mut parts: Vec<&str> = Vec::new();
 
-	for part in path.split('/') {
+	for part in rest.split('/') {
 		match part {
 			"" | "." => {}
 			".." => {
@@ -21,11 +37,21 @@ pub fn normalize(path: &str) -> String {
 	}
 
 	let joined = parts.join("/");
-	match (absolute, joined.is_empty()) {
-		(true, _) => format!("/{joined}"),
-		(false, true) => ".".to_string(),
-		(false, false) => joined,
+	match (prefix, joined.is_empty()) {
+		("", true) => ".".to_string(),
+		("", false) => joined,
+		(prefix, true) => prefix.to_string(),
+		("C:", _) => format!("{prefix}/{joined}"),
+		(prefix, _) => format!("{prefix}{joined}"),
 	}
+}
+
+fn drive_prefix(path: &str) -> Option<(&str, &str)> {
+	let bytes = path.as_bytes();
+	if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+		return None;
+	}
+	Some((&path[..2], &path[2..]))
 }
 
 pub fn join(base: &str, relative: &str) -> String {
@@ -138,6 +164,16 @@ mod tests {
 		assert_eq!(stem("a/c.tar.gz"), "c");
 		assert_eq!(parent("a/b/c"), "a/b");
 		assert_eq!(parent("c"), ".");
+	}
+
+	#[test]
+	fn windows_paths_keep_their_drive_and_normalize_separators() {
+		assert!(is_absolute("C:/src/a.c"));
+		assert!(is_absolute("C:\\src\\a.c"));
+		assert_eq!(normalize("C:\\src\\a.c"), "C:/src/a.c");
+		assert_eq!(normalize("C:\\src\\..\\a.c"), "C:/a.c");
+		assert_eq!(strip_root("C:/work/src/a.c", "C:/work"), "src/a.c");
+		assert_eq!(join("C:/work/src", "a.c"), "C:/work/src/a.c");
 	}
 
 	#[test]

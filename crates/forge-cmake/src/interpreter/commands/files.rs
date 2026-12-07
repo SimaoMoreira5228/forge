@@ -3,12 +3,11 @@ use std::path::Path;
 
 use regex::Regex;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::join_list;
-use crate::paths;
-
-use super::{Handler, Invocation};
 use crate::interpreter::{Flow, Interpreter};
+use crate::paths;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("file", file);
@@ -103,10 +102,10 @@ fn download(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	}
 	std::fs::copy(&blob, &full).map_err(|error| CmakeError::evaluation(format!("cannot place `{build_path}`: {error}")))?;
 
-	if let Some(position) = options.iter().position(|word| word == "STATUS") {
-		if let Some(variable) = options.get(position + 1) {
-			interpreter.vars.set(variable, "0;\"no error\"");
-		}
+	if let Some(position) = options.iter().position(|word| word == "STATUS")
+		&& let Some(variable) = options.get(position + 1)
+	{
+		interpreter.vars.set(variable, "0;\"no error\"");
 	}
 	Ok(())
 }

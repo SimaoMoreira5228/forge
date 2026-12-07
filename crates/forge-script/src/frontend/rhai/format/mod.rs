@@ -3,7 +3,6 @@ mod spacing;
 mod tokens;
 
 use forge_diagnostics::ForgeDiagnostic;
-
 use tokens::{span_tokens, tokenize};
 
 pub fn canonical(text: &str) -> Result<String, ForgeDiagnostic> {
@@ -266,7 +265,7 @@ mod tests {
 				if entry.file_type().unwrap().is_dir() {
 					stack.push(path);
 				} else if path.extension().is_some_and(|ext| ext == "rhai") {
-					let text = std::fs::read_to_string(&path).unwrap();
+					let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
 					assert_eq!(canonical(&text).unwrap(), text, "not canonical: {}", path.display());
 				}
 			}

@@ -1,7 +1,6 @@
+use super::Interpreter;
 use crate::error::Result;
 use crate::paths;
-
-use super::Interpreter;
 
 const INSTALL_DIRECTORIES: &[(&str, &str)] = &[
 	("BINDIR", "bin"),

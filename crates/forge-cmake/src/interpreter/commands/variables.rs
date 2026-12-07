@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::{join_list, split_list};
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {

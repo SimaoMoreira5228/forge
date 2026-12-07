@@ -1,8 +1,7 @@
+use super::Interpreter;
 use crate::error::{CmakeError, Result, Span};
 use crate::expand::{join_list, split_list};
 use crate::model::{IncludeDir, Target, TargetKind};
-
-use super::Interpreter;
 
 const INHERITED_VARIABLES: &[(&str, &str)] = &[
 	("CMAKE_CXX_STANDARD", "CXX_STANDARD"),
@@ -59,7 +58,11 @@ impl Interpreter<'_> {
 			})
 			.collect();
 		let target = self.require_target(name)?;
-		target.sources.extend(resolved);
+		for source in resolved {
+			if !target.sources.contains(&source) {
+				target.sources.push(source);
+			}
+		}
 		Ok(())
 	}
 
@@ -114,24 +117,7 @@ impl Interpreter<'_> {
 			let canonical = self.project.canonical_name(name);
 			return (canonical != name).then(|| canonical.to_string());
 		}
-		let target = self.project.target(name)?;
-		let includes = |dirs: &[IncludeDir]| join_list(&dirs.iter().map(|dir| dir.path.clone()).collect::<Vec<_>>());
-		match property {
-			"TYPE" => Some(target.kind.name().to_string()),
-			"NAME" => Some(target.name.clone()),
-			"SOURCE_DIR" => Some(target.directory.clone()),
-			"IMPORTED" => Some(if target.imported { "TRUE" } else { "FALSE" }.to_string()),
-			"SOURCES" => Some(join_list(&target.sources)),
-			"INTERFACE_INCLUDE_DIRECTORIES" => Some(includes(&target.interface.include_dirs)),
-			"INCLUDE_DIRECTORIES" => Some(includes(&target.build.include_dirs)),
-			"INTERFACE_COMPILE_DEFINITIONS" => Some(join_list(&target.interface.definitions)),
-			"COMPILE_DEFINITIONS" => Some(join_list(&target.build.definitions)),
-			"INTERFACE_COMPILE_OPTIONS" => Some(join_list(&target.interface.options)),
-			"COMPILE_OPTIONS" => Some(join_list(&target.build.options)),
-			"INTERFACE_LINK_LIBRARIES" => Some(join_list(&target.interface.link_items)),
-			"LINK_LIBRARIES" => Some(join_list(&target.build.link_items)),
-			other => target.properties.get(other).cloned(),
-		}
+		self.project.property(name, property)
 	}
 
 	pub(crate) fn set_source_property(&mut self, source: &str, property: &str, values: &[String]) -> Result<()> {

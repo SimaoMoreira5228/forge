@@ -1,8 +1,8 @@
 mod fields;
 
-pub use fields::FieldsBuilder;
-
 use std::path::PathBuf;
+
+pub use fields::FieldsBuilder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceExpr {

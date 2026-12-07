@@ -26,6 +26,8 @@ struct RawConfig {
 	#[serde(default)]
 	fetch: BTreeMap<String, String>,
 	#[serde(default)]
+	programs: BTreeMap<String, String>,
+	#[serde(default)]
 	test_data: BTreeMap<String, Vec<String>>,
 }
 
@@ -106,6 +108,7 @@ pub fn environment(workspace: &Path, package: &str, table: Option<&toml::Table>)
 	}
 	configure_probe_runner(&mut environment, raw.probe_mode.as_deref(), raw.c_compiler, raw.cxx_compiler)?;
 
+	environment.programs = raw.programs;
 	for (name, directory) in raw.fetch {
 		environment.fetch.insert(name.to_ascii_lowercase(), directory);
 	}

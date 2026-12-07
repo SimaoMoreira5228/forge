@@ -162,6 +162,30 @@ impl Project {
 		self.target(name).is_some()
 	}
 
+	pub fn property(&self, name: &str, property: &str) -> Option<String> {
+		let target = self.target(name)?;
+		let imported = if target.imported { "TRUE" } else { "FALSE" };
+
+		Some(match property {
+			"TYPE" => target.kind.name().to_string(),
+			"NAME" => target.name.clone(),
+			"SOURCE_DIR" => target.directory.clone(),
+			"IMPORTED" => imported.to_string(),
+			"SOURCES" => join_semicolon(&target.sources),
+			"INTERFACE_INCLUDE_DIRECTORIES" => include_directories(&target.interface.include_dirs),
+			"INCLUDE_DIRECTORIES" => include_directories(&target.build.include_dirs),
+			"INTERFACE_COMPILE_DEFINITIONS" => join_semicolon(&target.interface.definitions),
+			"COMPILE_DEFINITIONS" => join_semicolon(&target.build.definitions),
+			"INTERFACE_COMPILE_OPTIONS" => join_semicolon(&target.interface.options),
+			"COMPILE_OPTIONS" => join_semicolon(&target.build.options),
+			"INTERFACE_LINK_OPTIONS" => join_semicolon(&target.interface.link_options),
+			"LINK_OPTIONS" => join_semicolon(&target.build.link_options),
+			"INTERFACE_LINK_LIBRARIES" => join_semicolon(&target.interface.link_items),
+			"LINK_LIBRARIES" => join_semicolon(&target.build.link_items),
+			other => return target.properties.get(other).cloned(),
+		})
+	}
+
 	pub fn add_target(&mut self, target: Target) {
 		self.index.insert(target.name.clone(), self.targets.len());
 		self.targets.push(target);
@@ -171,4 +195,13 @@ impl Project {
 		let canonical = self.canonical_name(target).to_string();
 		self.aliases.insert(alias.to_string(), canonical);
 	}
+}
+
+fn join_semicolon(items: &[String]) -> String {
+	items.join(";")
+}
+
+fn include_directories(directories: &[IncludeDir]) -> String {
+	let paths: Vec<&str> = directories.iter().map(|directory| directory.path.as_str()).collect();
+	paths.join(";")
 }

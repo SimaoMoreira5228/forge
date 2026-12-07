@@ -31,7 +31,7 @@ pub fn spawn_landlocked(launch: &Launch, mount: Option<&WorkerMount>, policy: &P
 		command.pre_exec(move || {
 			if let Some(call) = &call {
 				call.apply()?;
-			} else if unsafe { libc::chdir(workdir.as_ptr()) } != 0 {
+			} else if libc::chdir(workdir.as_ptr()) != 0 {
 				return Err(std::io::Error::last_os_error());
 			}
 			match &rules {

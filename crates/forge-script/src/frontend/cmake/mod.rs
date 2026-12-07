@@ -36,7 +36,15 @@ impl Frontend for CmakeFrontend {
 		let resolved = forge_cmake::resolve_all(&project, &environment).map_err(diagnostics::to_diagnostic)?;
 		let test_data = config::test_data(context.configs.get("cmake"))?;
 		let custom = forge_cmake::resolve_custom(&project, &environment).map_err(diagnostics::to_diagnostic)?;
-		let targets = lower::lower(&project, &resolved, context.workspace, &source.package, &test_data, &custom)?;
+		let targets = lower::lower(
+			&project,
+			&resolved,
+			context.workspace,
+			&source.package,
+			&test_data,
+			&custom,
+			&environment,
+		)?;
 
 		Ok(vec![PackageOutput {
 			package: source.package.clone(),

@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use callable::Callable;
+use commands::{Handler, Invocation};
+
 use crate::ast::{Command, SourceFile, Statement};
 use crate::condition::Operand;
 use crate::environment::Environment;
@@ -17,9 +20,6 @@ use crate::expand::{self, Lookup};
 use crate::model::{IgnoredCommand, IncludeDir, Project};
 use crate::paths;
 use crate::variables::Variables;
-
-use callable::Callable;
-use commands::{Handler, Invocation};
 
 const MAX_CALL_DEPTH: usize = 200;
 

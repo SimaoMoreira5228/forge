@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use forge_cmake::genex::Genex;
+use forge_cmake::model::TestSpec;
 use forge_cmake::{
-	CustomRule, Language, Project, Resolved, Runner, TargetKind, is_assembly, is_compilable, language_of, paths,
+	CustomRule, Environment, Language, Project, Resolved, Runner, TargetKind, is_assembly, is_compilable, language_of, paths,
 };
 use forge_diagnostics::{ForgeDiagnostic, codes};
 
@@ -17,32 +19,36 @@ pub fn lower(
 	package: &str,
 	test_data: &BTreeMap<String, Vec<String>>,
 	custom: &[CustomRule],
+	env: &Environment,
 ) -> Result<Vec<TargetDecl>, ForgeDiagnostic> {
 	let mut headers = HeaderIndex::new(workspace);
 	let tests = executable_tests(project)?;
 	let produced_outputs: Vec<String> = custom.iter().flat_map(|rule| rule.outputs.iter().cloned()).collect();
 	let mut declarations = Vec::new();
+
 	for target in resolved {
-		let arguments = tests.get(target.name.as_str());
-		let mut declaration = lower_target(project, target, package, &mut headers, arguments, &produced_outputs)?;
-		if arguments.is_some() {
-			let files = test_data
-				.get(&target.name)
-				.into_iter()
-				.flatten()
-				.flat_map(|entry| super::data::expand(workspace, entry));
-			declaration.data.extend(files.map(std::path::PathBuf::from));
-		}
+		let references = artifact_references(target);
+
+		let declaration = lower_target(project, env, target, package, &mut headers, &produced_outputs)?;
 		declarations.push(declaration);
+
+		let invocations = tests.get(target.name.as_str()).cloned().unwrap_or_default();
+		for test in invocations {
+			let data = test_data.get(&target.name);
+			let declaration = lower_test_rule(project, env, target, test, data, workspace, &references)?;
+			declarations.push(declaration);
+		}
 	}
+
 	for rule in custom {
 		declarations.push(lower_custom(rule)?);
 	}
+
 	Ok(declarations)
 }
 
-fn executable_tests(project: &Project) -> Result<HashMap<&str, Vec<String>>, ForgeDiagnostic> {
-	let mut tests: HashMap<&str, Vec<String>> = HashMap::new();
+fn executable_tests(project: &Project) -> Result<HashMap<&str, Vec<&TestSpec>>, ForgeDiagnostic> {
+	let mut tests: HashMap<&str, Vec<&TestSpec>> = HashMap::new();
 	for test in &project.tests {
 		let unsupported = |message: String| {
 			ForgeDiagnostic::error(
@@ -69,34 +75,21 @@ fn executable_tests(project: &Project) -> Result<HashMap<&str, Vec<String>>, For
 			return Err(unsupported(format!("test `{}` sets a working directory", test.name)));
 		}
 
-		let arguments: Vec<String> = test.command[1..].to_vec();
-		match tests.get(executable.name.as_str()) {
-			Some(existing) if *existing != arguments => {
-				return Err(unsupported(format!(
-					"executable `{}` is registered as several tests with different arguments",
-					executable.name
-				)));
-			}
-			Some(_) => {}
-			None => {
-				tests.insert(executable.name.as_str(), arguments);
-			}
-		}
+		tests.entry(executable.name.as_str()).or_default().push(test);
 	}
 	Ok(tests)
 }
 
 fn lower_target(
 	project: &Project,
+	env: &Environment,
 	target: &Resolved,
 	package: &str,
 	headers: &mut HeaderIndex,
-	test_arguments: Option<&Vec<String>>,
 	produced_outputs: &[String],
 ) -> Result<TargetDecl, ForgeDiagnostic> {
 	let kind = match target.kind {
 		TargetKind::Static | TargetKind::Object => DeclKind::Library,
-		TargetKind::Executable if test_arguments.is_some() => DeclKind::Test,
 		TargetKind::Executable => DeclKind::Binary,
 		other => return Err(unsupported_kind(project, target, other)),
 	};
@@ -119,20 +112,18 @@ fn lower_target(
 				source_flags.push((relative(source), flags));
 			}
 			header_files.extend(headers.next_to(source));
-			if !is_assembly(source) {
-				header_files.push(source.clone());
-			}
 		} else if is_header(source) {
 			header_files.push(source.clone());
 		} else {
 			return Err(unsupported_source(project, target, source));
 		}
 	}
-	for directory in &target.include_dirs {
-		if !paths::is_absolute(&directory.path) {
-			header_files.extend(headers.under(&directory.path));
-		}
+	let include_dirs: Vec<String> = target.include_dirs.iter().map(|directory| directory.path.clone()).collect();
+	let mut discovered = std::collections::BTreeSet::new();
+	for source in &sources {
+		scan_includes(headers.workspace, source, &include_dirs, &mut discovered);
 	}
+	header_files.extend(discovered);
 	header_files.sort();
 	header_files.dedup();
 
@@ -143,31 +134,52 @@ fn lower_target(
 	};
 	let mut builder = FieldsBuilder::new(kind, target.name.clone())?;
 	let c_only = only_c(&sources);
+
+	if let Some(compiler) = compiler_for(&env.compiler_id, c_only) {
+		builder.string("compiler", compiler.to_string())?;
+	}
+
 	builder.string_list("srcs", sources)?;
-	builder.string_list("hdrs", header_files.iter().map(|path| relative(path)).collect())?;
-	builder.string_list(
-		"includes",
-		target.include_dirs.iter().map(|dir| relative(&dir.path)).collect(),
-	)?;
-	let root = format!("{}/", headers.workspace.to_string_lossy().trim_end_matches('/'));
-	let relocate = |values: &[String]| -> Vec<String> { values.iter().map(|value| value.replace(&root, "")).collect() };
-	builder.string_list("defines", relocate(&target.definitions))?;
-	builder.string_list("flags", relocate(&target.options))?;
+
+	let header_paths: Vec<String> = header_files.iter().map(|path| relative(path)).collect();
+	builder.string_list("hdrs", header_paths)?;
+
+	let include_paths: Vec<String> = target
+		.include_dirs
+		.iter()
+		.map(|directory| relative(&directory.path))
+		.collect();
+	builder.string_list("includes", include_paths)?;
+
+	let root = paths::normalize(&headers.workspace.to_string_lossy());
+	let root = format!("{}/", root.trim_end_matches('/'));
+	let referenced = artifact_references(target);
+
+	builder.string_list("defines", relocate_paths(&target.definitions, &root))?;
+	builder.string_list("flags", relocate_paths(&target.options, &root))?;
 	for (source, flags) in source_flags {
 		builder.source_flags(source, flags)?;
 	}
 	for dependency in &target.dependencies {
 		builder.dependency(dependency.clone(), forge_core::DependencyEdge::Hard)?;
 	}
-	if let Some(arguments) = test_arguments {
-		builder.string_list("args", arguments.clone())?;
+	for name in referenced.iter().filter(|name| !target.dependencies.contains(name)) {
+		builder.dependency(name.clone(), forge_core::DependencyEdge::OrderOnly)?;
 	}
 	if kind != DeclKind::Library {
 		builder.string_list("system_libs", target.system_libs.clone())?;
-		let (produced, flags): (Vec<String>, Vec<String>) = relocate(&target.link_options)
-			.into_iter()
-			.partition(|flag| produced_outputs.iter().any(|output| output == flag));
-		builder.string_list("link_flags", flags)?;
+
+		let mut produced = Vec::new();
+		let mut link_flags = Vec::new();
+		for flag in relocate_paths(&target.link_options, &root) {
+			if produced_outputs.iter().any(|output| output == &flag) {
+				produced.push(flag);
+			} else {
+				link_flags.push(flag);
+			}
+		}
+
+		builder.string_list("link_flags", link_flags)?;
 		if !produced.is_empty() {
 			builder.metadata(produced_archives(&produced))?;
 		}
@@ -178,6 +190,146 @@ fn lower_target(
 		builder.string("standard", "gnu17".to_string())?;
 	}
 	builder.finish()
+}
+
+fn lower_test_rule(
+	project: &Project,
+	env: &Environment,
+	target: &Resolved,
+	test: &TestSpec,
+	data: Option<&Vec<String>>,
+	workspace: &Path,
+	target_references: &[String],
+) -> Result<TargetDecl, ForgeDiagnostic> {
+	let genex = Genex {
+		env,
+		project,
+		language: "CXX",
+		link_context: false,
+		artifacts: true,
+	};
+	let evaluate = |text: &str| -> Result<String, ForgeDiagnostic> {
+		genex
+			.evaluate(text)
+			.map_err(|error| ForgeDiagnostic::error(codes::script::CMAKE_ERROR, error.to_string()))
+	};
+
+	let command = format!("{{artifact:{}}}", target.name);
+	let mut args = Vec::new();
+	for argument in &test.command[1..] {
+		args.push(evaluate(argument)?);
+	}
+
+	let mut referenced = target_references.to_vec();
+	forge_cmake::custom::collect_artifacts(&command, &mut referenced);
+	for argument in &args {
+		forge_cmake::custom::collect_artifacts(argument, &mut referenced);
+	}
+	referenced.sort();
+	referenced.dedup();
+
+	let mut builder = FieldsBuilder::new(DeclKind::Rule, test.name.clone())?;
+	builder.string("command", command)?;
+	builder.string_list("args", args)?;
+	builder.boolean("test", true)?;
+	builder.dependency(target.name.clone(), forge_core::DependencyEdge::Hard)?;
+
+	for name in referenced.iter().filter(|name| *name != &target.name) {
+		builder.dependency(name.clone(), forge_core::DependencyEdge::OrderOnly)?;
+	}
+	builder.string_list("artifacts", referenced.clone())?;
+
+	let mut input_files = Vec::new();
+	for entry in data.into_iter().flatten() {
+		input_files.extend(super::data::expand(workspace, entry));
+	}
+	if !input_files.is_empty() {
+		builder.string_list("inputs", input_files)?;
+	}
+
+	builder.finish()
+}
+
+fn compiler_for(compiler_id: &str, c_only: bool) -> Option<&'static str> {
+	match compiler_id {
+		"GNU" if c_only => Some("gcc"),
+		"GNU" => Some("g++"),
+		"Clang" | "AppleClang" if c_only => Some("clang"),
+		"Clang" | "AppleClang" => Some("clang++"),
+		_ => None,
+	}
+}
+
+fn relocate_paths(values: &[String], root: &str) -> Vec<String> {
+	let mut relocated = Vec::with_capacity(values.len());
+	for value in values {
+		relocated.push(value.replace(root, ""));
+	}
+	relocated
+}
+
+fn artifact_references(target: &Resolved) -> Vec<String> {
+	let mut referenced = Vec::new();
+	for value in target.definitions.iter().chain(&target.options) {
+		forge_cmake::custom::collect_artifacts(value, &mut referenced);
+	}
+	referenced.sort();
+	referenced.dedup();
+	referenced
+}
+
+fn scan_includes(workspace: &Path, source: &str, include_dirs: &[String], seen: &mut std::collections::BTreeSet<String>) {
+	let Ok(text) = std::fs::read_to_string(workspace.join(source)) else {
+		return;
+	};
+
+	for line in text.lines() {
+		let Some((name, quoted)) = include_target(line) else {
+			continue;
+		};
+		let Some(found) = resolve_include(workspace, source, name, quoted, include_dirs) else {
+			continue;
+		};
+
+		if seen.insert(found.clone()) {
+			scan_includes(workspace, &found, include_dirs, seen);
+		}
+	}
+}
+
+fn include_target(line: &str) -> Option<(&str, bool)> {
+	let rest = line.trim_start().strip_prefix('#')?;
+	let rest = rest.trim_start().strip_prefix("include")?;
+	let rest = rest.trim_start();
+
+	if let Some(rest) = rest.strip_prefix('"') {
+		let end = rest.find('"')?;
+		return Some((&rest[..end], true));
+	}
+
+	let rest = rest.strip_prefix('<')?;
+	let end = rest.find('>')?;
+	Some((&rest[..end], false))
+}
+
+fn resolve_include(workspace: &Path, source: &str, name: &str, quoted: bool, include_dirs: &[String]) -> Option<String> {
+	if paths::is_absolute(name) {
+		return None;
+	}
+
+	let mut candidates = Vec::new();
+	if quoted {
+		candidates.push(paths::join(&paths::parent(source), name));
+	}
+
+	for directory in include_dirs {
+		if paths::is_absolute(directory) {
+			continue;
+		}
+		candidates.push(paths::join(directory, name));
+	}
+
+	candidates.into_iter().find(|candidate| workspace.join(candidate).is_file())
 }
 
 fn is_header(source: &str) -> bool {

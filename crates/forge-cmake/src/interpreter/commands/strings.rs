@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
-use crate::error::{CmakeError, Result};
-use crate::expand::join_list;
-
 use super::lists::cmake_replacement;
 use super::{Handler, Invocation};
+use crate::error::{CmakeError, Result};
+use crate::expand::join_list;
 use crate::interpreter::Interpreter;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {

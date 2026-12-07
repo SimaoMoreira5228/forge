@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::split_list;
+use crate::interpreter::Interpreter;
 use crate::model::{CustomCommand, GeneratedFile, TargetKind};
 use crate::paths;
-
-use super::{Handler, Invocation};
-use crate::interpreter::Interpreter;
 
 const COMMAND_KEYWORDS: &[&str] = &[
 	"OUTPUT",

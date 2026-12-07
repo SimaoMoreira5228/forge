@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 
+use super::{Handler, Invocation};
 use crate::error::{CmakeError, Result};
 use crate::expand::split_list;
-use crate::model::{IncludeDir, TargetKind};
-
-use super::{Handler, Invocation};
 use crate::interpreter::Interpreter;
 use crate::interpreter::targets::push_scoped;
+use crate::model::{IncludeDir, TargetKind};
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("add_library", add_library);

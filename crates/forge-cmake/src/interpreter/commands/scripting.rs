@@ -2,9 +2,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::error::{CmakeError, Result};
-
 use super::{Handler, Invocation};
+use crate::error::{CmakeError, Result};
 use crate::interpreter::Interpreter;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
@@ -79,6 +78,25 @@ fn write(interpreter: &Interpreter, path: &str, content: &str, append: bool) -> 
 		.map_err(|error| failed("write", path, error))
 }
 
+#[cfg(unix)]
+fn symbolic_link(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+	std::os::unix::fs::symlink(source, target)
+}
+
+#[cfg(windows)]
+fn symbolic_link(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+	if source.is_dir() {
+		std::os::windows::fs::symlink_dir(source, target)
+	} else {
+		std::os::windows::fs::symlink_file(source, target)
+	}
+}
+
+#[cfg(not(any(unix, windows)))]
+fn symbolic_link(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+	std::fs::copy(source, target).map(|_| ())
+}
+
 fn create_link(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	let [original, link, options @ ..] = rest else {
 		return Err(CmakeError::evaluation("file(CREATE_LINK) needs an original and a link"));
@@ -90,7 +108,7 @@ fn create_link(interpreter: &mut Interpreter, rest: &[String]) -> Result<()> {
 	let target = interpreter.workspace_path(link);
 	let _ = remove(&target);
 	let linked = if symbolic {
-		std::os::unix::fs::symlink(&source, &target)
+		symbolic_link(&source, &target)
 	} else {
 		std::fs::hard_link(&source, &target)
 	};

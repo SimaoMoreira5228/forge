@@ -1,9 +1,8 @@
+use super::{Flow, Interpreter};
 use crate::ast::{Command, IfClause, Statement};
 use crate::condition;
 use crate::error::{CmakeError, Result};
 use crate::expand::split_list;
-
-use super::{Flow, Interpreter};
 
 const MAX_LOOP_ITERATIONS: usize = 1_000_000;
 

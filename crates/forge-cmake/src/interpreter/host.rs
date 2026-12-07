@@ -1,6 +1,5 @@
-use crate::condition::ConditionHost;
-
 use super::Interpreter;
+use crate::condition::ConditionHost;
 
 impl ConditionHost for Interpreter<'_> {
 	fn variable(&self, name: &str) -> Option<String> {

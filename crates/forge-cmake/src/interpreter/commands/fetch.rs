@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
-use crate::error::{CmakeError, Result};
-use crate::paths;
-
 use super::{Handler, Invocation};
+use crate::error::{CmakeError, Result};
 use crate::interpreter::{DeclaredContent, Interpreter};
+use crate::paths;
 
 pub fn register(table: &mut HashMap<&'static str, Handler>) {
 	table.insert("fetchcontent_declare", declare);
