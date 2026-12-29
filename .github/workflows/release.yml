@@ -56,13 +56,13 @@ jobs:
 
       - name: Package zip
         if: matrix.archive == 'zip'
-        shell: bash
+        shell: pwsh
         run: |
-          name="forge-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir -p "dist/${name}"
-          cp target/release/forge.exe "dist/${name}/"
-          cp README.md LICENSE "dist/${name}/"
-          (cd dist && zip -r "../${name}.zip" "${name}")
+          $name = "forge-$env:GITHUB_REF_NAME-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item -Path target/release/forge.exe -Destination "dist/$name/"
+          Copy-Item -Path README.md, LICENSE -Destination "dist/$name/"
+          Compress-Archive -Path "dist/$name" -DestinationPath "$name.zip" -Force
 
       - uses: actions/upload-artifact@v4
         if: matrix.archive == 'tar.gz'
