@@ -77,7 +77,7 @@ impl Registry {
 	}
 
 	fn download(&self, url: &str) -> Result<Option<Vec<u8>>, ForgeDiagnostic> {
-		let response = match ureq::get(url).call() {
+		let response = match crate::net::agent().get(url).call() {
 			Ok(response) => response,
 			Err(_) => return Ok(None),
 		};

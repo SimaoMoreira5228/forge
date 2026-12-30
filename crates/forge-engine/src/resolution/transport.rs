@@ -29,6 +29,7 @@ impl ResolverTransport {
 
 	fn reachable(limits: ResolutionLimits, store: Store, network: bool) -> Self {
 		let agent: ureq::Agent = ureq::Agent::config_builder()
+			.tls_config(crate::net::tls_config())
 			.timeout_global(Some(Duration::from_secs(limits.timeout_secs)))
 			.max_redirects(0)
 			.build()

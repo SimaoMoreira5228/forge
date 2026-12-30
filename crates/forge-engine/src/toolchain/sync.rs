@@ -183,7 +183,8 @@ pub(crate) fn url_digest(url: &str) -> String {
 }
 
 pub(crate) fn download(url: &str, destination: &Path) -> Result<(), ForgeDiagnostic> {
-	let response = ureq::get(url)
+	let response = crate::net::agent()
+		.get(url)
 		.call()
 		.map_err(|e| ForgeDiagnostic::error(codes::hermetic::TOOLCHAIN_MISMATCH, format!("GET {url}: {e}")))?;
 	let mut reader = response.into_body().into_reader();
@@ -403,7 +404,7 @@ mod tests {
 	}
 
 	fn http_status(url: &str) -> u16 {
-		match ureq::head(url).call() {
+		match crate::net::agent().head(url).call() {
 			Ok(response) => response.status().as_u16(),
 			Err(ureq::Error::StatusCode(405)) | Err(ureq::Error::StatusCode(501)) => first_byte_status(url),
 			Err(ureq::Error::StatusCode(code)) => code,
@@ -412,7 +413,7 @@ mod tests {
 	}
 
 	fn first_byte_status(url: &str) -> u16 {
-		match ureq::get(url).header("Range", "bytes=0-0").call() {
+		match crate::net::agent().get(url).header("Range", "bytes=0-0").call() {
 			Ok(response) => response.status().as_u16(),
 			Err(ureq::Error::StatusCode(code)) => code,
 			Err(e) => panic!("{url}: {e}"),
