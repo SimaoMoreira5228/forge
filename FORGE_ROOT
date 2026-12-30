@@ -1,6 +1,6 @@
 [project]
 name = "forge"
-version = "0.2.0"
+version = "0.2.1"
 
 [discovery]
 include = ["."]
@@ -11,15 +11,15 @@ mode = "cargo"
 
 [toolchains.rust]
 from = "version"
-version = "1.98.0"
+version = "1.101.0"
 
 [toolchains.gcc]
 from = "version"
-version = "14"
+version = "15"
 
 [toolchains.go]
 from = "version"
-version = "1.27.1"
+version = "1.27.5"
 
 [build]
 max_cache_size = "8GB"

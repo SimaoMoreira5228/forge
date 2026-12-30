@@ -6,7 +6,7 @@ I started this to understand build systems. It has grown into something I might 
 
 ## Try it
 
-The CI builds use Rust 1.98.0. You'll need a Rust toolchain and the usual native build tools for your platform to compile Forge.
+The CI builds use Rust 1.101.0. You'll need a Rust toolchain and the usual native build tools for your platform to compile Forge.
 
 ```sh
 git clone https://github.com/SimaoMoreira5228/forge.git

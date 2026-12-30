@@ -31,12 +31,12 @@ fn install_toolchain_link(dir: &Path) {
 		return;
 	}
 	let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
-	let source = root.join(".forge/toolchains/rust/1.98.0");
+	let source = root.join(".forge/toolchains/rust/1.101.0");
 	assert!(
 		source.exists(),
-		"Rust example tests require the installed Rust 1.98.0 toolchain"
+		"Rust example tests require the installed Rust 1.101.0 toolchain"
 	);
-	let link = dir.join(".forge/toolchains/rust/1.98.0");
+	let link = dir.join(".forge/toolchains/rust/1.101.0");
 	std::fs::create_dir_all(link.parent().unwrap()).unwrap();
 	#[cfg(unix)]
 	std::os::unix::fs::symlink(source, link).unwrap();
@@ -236,7 +236,7 @@ fn rust_cargo_example_imports_cargo_files_and_runs_without_cargo() {
 #[test]
 fn go_native_example_builds_runs_and_tests_with_cgo() {
 	let Some(dir) = go_example("go-native", "build") else {
-		eprintln!("skipping: go 1.27.1 and clang 23.1.2 toolchains are not installed");
+		eprintln!("skipping: go 1.27.5 and clang 23.1.2 toolchains are not installed");
 		return;
 	};
 	let before = snapshot_sources(&dir);

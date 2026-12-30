@@ -10,7 +10,7 @@ fn rust_workspace(root: &Path) -> PathBuf {
 	std::fs::create_dir_all(root.join("vendor/helper/src")).unwrap();
 	std::fs::write(
 		root.join("FORGE_ROOT"),
-		"[project]\nname = \"keysite\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n\n[patch.local.helper]\npath = \"vendor/helper\"\n",
+		"[project]\nname = \"keysite\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n\n[patch.local.helper]\npath = \"vendor/helper\"\n",
 	)
 	.unwrap();
 	std::fs::write(
@@ -84,14 +84,14 @@ fn action_keys_do_not_depend_on_where_the_store_or_the_workspace_lives() {
 fn link_store_toolchains(store: &Path) {
 	std::fs::create_dir_all(store).unwrap();
 	let source = forge_engine::store::store_root().join("toolchains");
-	if !source.join("rust/1.98.0").exists() {
-		panic!("the Rust 1.98.0 toolchain must be synced for this test");
+	if !source.join("rust/1.101.0").exists() {
+		panic!("the Rust 1.101.0 toolchain must be synced for this test");
 	}
 	#[cfg(unix)]
 	std::os::unix::fs::symlink(&source, store.join("toolchains")).unwrap();
 	#[cfg(not(unix))]
 	rust_toolchain::copy_toolchain(
-		&forge_engine::store::store_root().join("toolchains/rust/1.98.0"),
-		&store.join("toolchains/rust/1.98.0"),
+		&forge_engine::store::store_root().join("toolchains/rust/1.101.0"),
+		&store.join("toolchains/rust/1.101.0"),
 	);
 }

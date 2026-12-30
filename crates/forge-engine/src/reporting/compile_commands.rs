@@ -64,9 +64,9 @@ mod tests {
 			"rust".to_string(),
 			ResolvedToolchain {
 				name: "rust".into(),
-				root: "/store/toolchains/rust/1.98.0".into(),
-				bin_dir: "/store/toolchains/rust/1.98.0/bin".into(),
-				path_dirs: vec!["/store/toolchains/rust/1.98.0/bin".into()],
+				root: "/store/toolchains/rust/1.101.0".into(),
+				bin_dir: "/store/toolchains/rust/1.101.0/bin".into(),
+				path_dirs: vec!["/store/toolchains/rust/1.101.0/bin".into()],
 				digest: "0123456789ab".into(),
 				pinned: true,
 				coverage: None,
@@ -120,7 +120,7 @@ mod tests {
 		assert_eq!(entry.directory, PathBuf::from("/ws"));
 		assert_eq!(
 			entry.command,
-			"/store/toolchains/rust/1.98.0/bin/rustc -O2 -c src/math.rs -o forge-out/obj/math.o"
+			"/store/toolchains/rust/1.101.0/bin/rustc -O2 -c src/math.rs -o forge-out/obj/math.o"
 		);
 	}
 

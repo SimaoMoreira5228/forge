@@ -41,7 +41,7 @@ fn library_paths_are_profile_distinct() {
 #[test]
 fn depfile_paths_match_both_runner_roots_without_testing_existence() {
 	let workspace = Path::new("/workspace");
-	let toolchains = [PathBuf::from("/toolchains/slint/1.18.1")];
+	let toolchains = [PathBuf::from("/toolchains/slint/1.19.1")];
 	for path in [
 		"./include/../missing.strange",
 		"/workspace/missing.strange",
@@ -71,7 +71,7 @@ fn depfile_paths_match_both_runner_roots_without_testing_existence() {
 	assert_eq!(
 		depfile_input_path(
 			workspace,
-			Path::new("/toolchains/slint/1.18.1/Slint-cpp-1.18.1-Linux-x86_64/include/slint/slint.h"),
+			Path::new("/toolchains/slint/1.19.1/Slint-cpp-1.19.1-Linux-x86_64/include/slint/slint.h"),
 			&toolchains
 		)
 		.unwrap(),

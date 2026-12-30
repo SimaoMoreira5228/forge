@@ -401,8 +401,8 @@ mod tests {
 
 	#[test]
 	fn a_reference_names_the_toolchain_and_the_binary_not_where_the_store_lives() {
-		let here = toolchain("rust", "/store/one/toolchains/rust/1.98.0", "abcdef0123456789");
-		let there = toolchain("rust", "/elsewhere/toolchains/rust/1.98.0", "abcdef0123456789");
+		let here = toolchain("rust", "/store/one/toolchains/rust/1.101.0", "abcdef0123456789");
+		let there = toolchain("rust", "/elsewhere/toolchains/rust/1.101.0", "abcdef0123456789");
 		let binary = |tool: &ResolvedToolchain| tool.root.join("bin/rustc");
 
 		assert_eq!(
@@ -417,27 +417,27 @@ mod tests {
 
 	#[test]
 	fn a_reference_keeps_distinguishing_the_things_a_key_must_distinguish() {
-		let rust = toolchain("rust", "/store/toolchains/rust/1.98.0", "abcdef0123456789");
-		let clang = toolchain("clang", "/store/toolchains/clang/1.98.0", "abcdef0123456789");
-		let rebuilt = toolchain("rust", "/store/toolchains/rust/1.98.0", "ffffffffffffffff");
-		let other_binary = toolchain("rust", "/store/toolchains/rust/1.98.0", "abcdef0123456789");
+		let rust = toolchain("rust", "/store/toolchains/rust/1.101.0", "abcdef0123456789");
+		let clang = toolchain("clang", "/store/toolchains/clang/1.101.0", "abcdef0123456789");
+		let rebuilt = toolchain("rust", "/store/toolchains/rust/1.101.0", "ffffffffffffffff");
+		let other_binary = toolchain("rust", "/store/toolchains/rust/1.101.0", "abcdef0123456789");
 
 		let reference = |tool: &ResolvedToolchain, binary: &str| tool.reference(&PathBuf::from(binary)).unwrap();
-		let base = reference(&rust, "/store/toolchains/rust/1.98.0/bin/rustc");
+		let base = reference(&rust, "/store/toolchains/rust/1.101.0/bin/rustc");
 
 		assert_ne!(
 			base,
-			reference(&clang, "/store/toolchains/clang/1.98.0/bin/rustc"),
+			reference(&clang, "/store/toolchains/clang/1.101.0/bin/rustc"),
 			"a different toolchain is a different key"
 		);
 		assert_ne!(
 			base,
-			reference(&rebuilt, "/store/toolchains/rust/1.98.0/bin/rustc"),
+			reference(&rebuilt, "/store/toolchains/rust/1.101.0/bin/rustc"),
 			"a changed toolchain digest is a different key"
 		);
 		assert_ne!(
 			base,
-			reference(&other_binary, "/store/toolchains/rust/1.98.0/bin/cargo"),
+			reference(&other_binary, "/store/toolchains/rust/1.101.0/bin/cargo"),
 			"a different binary is a different key"
 		);
 	}
@@ -452,17 +452,17 @@ mod tests {
 	fn expanding_a_reference_returns_the_binary_to_run() {
 		let toolchains = BTreeMap::from([(
 			"rust".to_string(),
-			toolchain("rust", "/store/one/toolchains/rust/1.98.0", "abcdef0123456789"),
+			toolchain("rust", "/store/one/toolchains/rust/1.101.0", "abcdef0123456789"),
 		)]);
 		let paths = ToolchainPaths::of(&toolchains);
 
 		assert_eq!(
 			paths.expand("FORGE_TOOLCHAIN/rust@abcdef012345/bin/rustc"),
-			"/store/one/toolchains/rust/1.98.0/bin/rustc"
+			"/store/one/toolchains/rust/1.101.0/bin/rustc"
 		);
 		assert_eq!(
 			paths.expand("-L dependency=FORGE_TOOLCHAIN/rust@abcdef012345/lib"),
-			"-L dependency=/store/one/toolchains/rust/1.98.0/lib"
+			"-L dependency=/store/one/toolchains/rust/1.101.0/lib"
 		);
 		assert_eq!(paths.expand("rustc"), "rustc", "a bare tool name is left alone");
 	}

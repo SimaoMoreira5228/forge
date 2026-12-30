@@ -29,7 +29,7 @@ commands = [
 ]
 
 [toolchains.gcc]
-default_version = "14"
+default_version = "15"
 bin_aliases = [
   { from = "*-gcc", to = "gcc" },
   { from = "*-g++", to = "g++" },
@@ -38,6 +38,7 @@ bin_aliases = [
 ]
 
 [toolchains.gcc.version_aliases]
+"15" = "2026.08"
 "14" = "2025.08"
 "13" = "2024.05"
 "12" = "2024.02"
@@ -57,7 +58,7 @@ commands = [
 ]
 
 [toolchains.zig]
-default_version = "0.16.0"
+default_version = "0.17.1"
 
 [toolchains.zig.targets.linux-x86_64]
 url = "https://ziglang.org/download/{version}/zig-x86_64-linux-{version}.tar.xz"
@@ -72,7 +73,7 @@ url = "https://ziglang.org/download/{version}/zig-x86_64-macos-{version}.tar.xz"
 url = "https://ziglang.org/download/{version}/zig-aarch64-macos-{version}.tar.xz"
 
 [toolchains.cmake]
-default_version = "4.4.3"
+default_version = "4.5.2"
 
 [toolchains.cmake.targets.linux-x86_64]
 url = "https://github.com/Kitware/CMake/releases/download/v{version}/cmake-{version}-linux-x86_64.tar.gz"
@@ -85,7 +86,7 @@ default_version = "4.4.1"
 url = "https://ftp.gnu.org/gnu/make/make-{version}.tar.gz"
 
 [toolchains.mold]
-default_version = "2.42.0"
+default_version = "3.1.0"
 
 [toolchains.mold.targets.linux-x86_64]
 url = "https://github.com/rui314/mold/releases/download/v{version}/mold-{version}-x86_64-linux.tar.gz"
@@ -94,13 +95,13 @@ url = "https://github.com/rui314/mold/releases/download/v{version}/mold-{version
 url = "https://github.com/rui314/mold/releases/download/v{version}/mold-{version}-aarch64-linux.tar.gz"
 
 [toolchains.dmd]
-default_version = "2.113.0"
+default_version = "2.114.0"
 
 [toolchains.dmd.targets.linux-x86_64]
 url = "https://downloads.dlang.org/releases/2026/dmd.{version}.linux.tar.xz"
 
 [toolchains.ldc]
-default_version = "1.42.0"
+default_version = "1.43.0"
 
 [toolchains.ldc.targets.linux-x86_64]
 url = "https://github.com/ldc-developers/ldc/releases/download/v{version}/ldc2-{version}-linux-x86_64.tar.xz"
@@ -109,7 +110,7 @@ url = "https://github.com/ldc-developers/ldc/releases/download/v{version}/ldc2-{
 url = "https://github.com/ldc-developers/ldc/releases/download/v{version}/ldc2-{version}-linux-aarch64.tar.xz"
 
 [toolchains.rust]
-default_version = "1.98.0"
+default_version = "1.101.0"
 install_script = "install.sh"
 install_args = [
     "--without=rust-docs",
@@ -140,7 +141,7 @@ url = "https://static.rust-lang.org/dist/rust-{version}-x86_64-pc-windows-msvc.t
 url = "https://static.rust-lang.org/dist/rust-{version}-aarch64-pc-windows-msvc.tar.gz"
 
 [toolchains.go]
-default_version = "1.27.1"
+default_version = "1.27.5"
 
 [toolchains.go.targets.linux-x86_64]
 url = "https://go.dev/dl/go{version}.linux-amd64.tar.gz"
@@ -155,7 +156,7 @@ url = "https://go.dev/dl/go{version}.darwin-amd64.tar.gz"
 url = "https://go.dev/dl/go{version}.darwin-arm64.tar.gz"
 
 [toolchains.lcov]
-default_version = "2.1"
+default_version = "2.6"
 
 [toolchains.lcov.targets.linux-x86_64]
 url = "https://github.com/linux-test-project/lcov/releases/download/v{version}/lcov-{version}.tar.gz"
@@ -170,7 +171,7 @@ url = "https://github.com/linux-test-project/lcov/releases/download/v{version}/l
 url = "https://github.com/linux-test-project/lcov/releases/download/v{version}/lcov-{version}.tar.gz"
 
 [toolchains.slint]
-default_version = "1.18.1"
+default_version = "1.19.1"
 
 [toolchains.slint.targets.linux-x86_64]
 url = "https://github.com/slint-ui/slint/releases/download/v{version}/Slint-cpp-{version}-Linux-x86_64.tar.gz"

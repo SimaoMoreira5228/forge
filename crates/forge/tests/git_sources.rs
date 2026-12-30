@@ -63,7 +63,7 @@ fn git_dependency_is_fetched_and_patch_git_redirects_it() {
 	std::fs::create_dir_all(ws.join("src")).unwrap();
 	std::fs::write(
 		ws.join("FORGE_ROOT"),
-		"[project]\nname = \"git_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n",
+		"[project]\nname = \"git_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n",
 	)
 	.unwrap();
 	std::fs::write(
@@ -75,7 +75,7 @@ fn git_dependency_is_fetched_and_patch_git_redirects_it() {
 	.unwrap();
 	std::fs::write(ws.join("src/main.rs"), "fn main() { println!(\"{}\", dep::hello()); }\n").unwrap();
 	if !link_rust_toolchain(&ws) {
-		eprintln!("skipping: Rust 1.98.0 toolchain is not installed");
+		eprintln!("skipping: Rust 1.101.0 toolchain is not installed");
 		return;
 	}
 

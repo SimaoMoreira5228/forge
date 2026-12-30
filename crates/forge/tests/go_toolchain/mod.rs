@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub fn link_go_toolchain(dir: &Path) -> bool {
 	let store = forge_engine::store::store_root();
-	for (name, version) in [("go", "1.27.1"), ("clang", "23.1.2")] {
+	for (name, version) in [("go", "1.27.5"), ("clang", "23.1.2")] {
 		let source = store.join(format!("toolchains/{name}/{version}"));
 		if !source.exists() {
 			eprintln!("skipping: {name} {version} toolchain is not installed");

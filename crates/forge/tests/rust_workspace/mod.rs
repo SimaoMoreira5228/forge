@@ -12,7 +12,7 @@ pub fn rust_workspace(name: &str, rust_config: &str) -> PathBuf {
 	std::fs::write(
 		dir.join("FORGE_ROOT"),
 		format!(
-			"[project]\nname = \"rust_workspace\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n\n[cell.rust]\n{rust_config}\n"
+			"[project]\nname = \"rust_workspace\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n\n[cell.rust]\n{rust_config}\n"
 		),
 	)
 	.unwrap();

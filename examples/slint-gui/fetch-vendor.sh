@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-VERSION=1.18.1
+VERSION=1.19.1
 CORROSION=0.6.1
 mkdir -p vendor
 if [ ! -f vendor/slint/api/cpp/CMakeLists.txt ]; then

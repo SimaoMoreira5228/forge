@@ -16,7 +16,7 @@ fn local_patch_sources_a_dependency_from_the_workspace() {
 	std::fs::create_dir_all(dir.join("vendor/dep/src")).unwrap();
 	std::fs::write(
 		dir.join("FORGE_ROOT"),
-		"[project]\nname = \"patch_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n\n[patch.local.dep]\npath = \"vendor/dep\"\n",
+		"[project]\nname = \"patch_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n\n[patch.local.dep]\npath = \"vendor/dep\"\n",
 	)
 	.unwrap();
 	std::fs::write(
@@ -42,7 +42,7 @@ fn local_patch_sources_a_dependency_from_the_workspace() {
 	std::fs::write(dir.join("src/main.rs"), "fn main() { println!(\"{}\", dep::hello()); }\n").unwrap();
 
 	if !link_rust_toolchain(&dir) {
-		eprintln!("skipping: Rust 1.98.0 toolchain is not installed");
+		eprintln!("skipping: Rust 1.101.0 toolchain is not installed");
 		return;
 	}
 

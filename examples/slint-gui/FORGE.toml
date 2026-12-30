@@ -43,8 +43,8 @@ standard = "c++20"
 
 [binary.gui.metadata.c.runtime.slint]
 toolchain = "slint"
-include = "Slint-cpp-1.18.1-Linux-x86_64/include/slint"
-libdir = "Slint-cpp-1.18.1-Linux-x86_64/lib"
+include = "Slint-cpp-1.19.1-Linux-x86_64/include/slint"
+libdir = "Slint-cpp-1.19.1-Linux-x86_64/lib"
 libs = ["slint_cpp"]
 
 [binary.gui_static]

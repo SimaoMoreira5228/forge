@@ -58,7 +58,7 @@ fn rust_build_compiles_resolved_source_dependencies_with_rustc() {
 	std::fs::create_dir_all(dir.join(".forge/sources/dep/1.0.0/src")).unwrap();
 	std::fs::write(
 		dir.join("FORGE_ROOT"),
-		"[project]\nname = \"deps_rust_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n",
+		"[project]\nname = \"deps_rust_itest\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n",
 	)
 	.unwrap();
 	std::fs::write(dir.join(".forge/sources/dep/1.0.0/.forge-source"), b"1").unwrap();
@@ -80,8 +80,8 @@ fn rust_build_compiles_resolved_source_dependencies_with_rustc() {
 	std::fs::write(dir.join("src/main.rs"), "fn main() { println!(\"{}\", dep::hello()); }\n").unwrap();
 
 	let ws_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
-	let ws_toolchain = ws_root.join(".forge/toolchains/rust/1.98.0");
-	let forge_dir = dir.join(".forge/toolchains/rust/1.98.0");
+	let ws_toolchain = ws_root.join(".forge/toolchains/rust/1.101.0");
+	let forge_dir = dir.join(".forge/toolchains/rust/1.101.0");
 	if ws_toolchain.exists() {
 		std::fs::create_dir_all(forge_dir.parent().unwrap()).unwrap();
 		#[cfg(unix)]
@@ -89,7 +89,7 @@ fn rust_build_compiles_resolved_source_dependencies_with_rustc() {
 		#[cfg(not(unix))]
 		panic!("Rust integration test requires a workspace toolchain symlink");
 	} else if !link_rust_toolchain(&dir) {
-		eprintln!("skipping: Rust 1.98.0 toolchain is not installed");
+		eprintln!("skipping: Rust 1.101.0 toolchain is not installed");
 		return;
 	}
 
@@ -114,8 +114,8 @@ fn rust_cell_builds_transitive_dependencies_and_caches() {
 	std::fs::create_dir_all(dir.join("src")).unwrap();
 
 	let ws_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
-	let ws_toolchain = ws_root.join(".forge/toolchains/rust/1.98.0");
-	let forge_dir = dir.join(".forge/toolchains/rust/1.98.0");
+	let ws_toolchain = ws_root.join(".forge/toolchains/rust/1.101.0");
+	let forge_dir = dir.join(".forge/toolchains/rust/1.101.0");
 	if ws_toolchain.exists() {
 		std::fs::create_dir_all(forge_dir.parent().unwrap()).unwrap();
 		#[cfg(unix)]
@@ -123,13 +123,13 @@ fn rust_cell_builds_transitive_dependencies_and_caches() {
 		#[cfg(not(unix))]
 		panic!("Rust integration test requires a workspace toolchain symlink");
 	} else if !link_rust_toolchain(&dir) {
-		eprintln!("skipping: Rust 1.98.0 toolchain is not installed");
+		eprintln!("skipping: Rust 1.101.0 toolchain is not installed");
 		return;
 	}
 
 	std::fs::write(
 		dir.join("FORGE_ROOT"),
-		"[project]\nname = \"rust_itest\"\n\n[discovery]\ninclude = [\".\", \"modules.a\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.98.0\"\n",
+		"[project]\nname = \"rust_itest\"\n\n[discovery]\ninclude = [\".\", \"modules.a\"]\n\n[toolchains.rust]\nfrom = \"version\"\nversion = \"1.101.0\"\n",
 	)
 	.unwrap();
 	std::fs::create_dir_all(dir.join("modules.a")).unwrap();
