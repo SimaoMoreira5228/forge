@@ -263,7 +263,13 @@ pub fn load_workspace_resolving(inputs: &LoadInputs, resolution: &crate::host::R
 			if package.subrepo.is_some() && !decl.fields_set.contains("visibility") {
 				decl.visibility = forge_core::Visibility::Public;
 			}
-			match resolve_sources(&decl.inputs, &package_dir, package.source_prefix.as_deref(), &generated) {
+			match resolve_sources(
+				&decl.inputs,
+				&package_dir,
+				&package.package,
+				package.source_prefix.as_deref(),
+				&generated,
+			) {
 				Ok(resolved) => {
 					decl.resolved_inputs = resolved;
 					usable.push(decl);

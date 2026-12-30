@@ -617,6 +617,9 @@ fn build_binary(ctx, driver, importpath, std, cgo_ready) {
 fn plan(ctx) { #{} }
 
 fn build(ctx, plan) {
+	if ctx.srcs.len() == 0 {
+		throw `${ctx.kind} ${ctx.label} declares no sources`;
+	}
 	if ctx.compiler != "" && ctx.compiler != "gccgo" {
 		throw `unsupported Go compiler: ${ctx.compiler}`;
 	}

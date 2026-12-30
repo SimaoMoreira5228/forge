@@ -11,14 +11,20 @@ use crate::glob;
 pub fn resolve_sources(
 	sources: &[SourceExpr],
 	root: &Path,
+	package: &str,
 	subrepo_prefix: Option<&Path>,
 	generated: &[DynamicDir],
 ) -> Result<Vec<PathBuf>, ForgeDiagnostic> {
 	let mut resolved = Vec::new();
+	let glob_prefix = subrepo_prefix.unwrap_or(Path::new(package));
 
 	for source in sources {
 		match source {
-			SourceExpr::File(path) => resolved.push(prefixed(path, subrepo_prefix)),
+			SourceExpr::File(path) => resolved.push(match subrepo_prefix {
+				Some(prefix) => prefixed(path, prefix),
+				None if root.join(path).exists() => prefixed(path, Path::new(package)),
+				None => path.clone(),
+			}),
 			SourceExpr::Glob(pattern) => {
 				let hits = glob::expand_glob(root, pattern).map_err(|error| {
 					ForgeDiagnostic::error(codes::script::BAD_EXPRESSION, format!("glob `{pattern}` failed: {error}"))
@@ -31,7 +37,7 @@ pub fn resolve_sources(
 				}
 
 				for hit in hits {
-					resolved.push(prefixed(&hit, subrepo_prefix));
+					resolved.push(prefixed(&hit, glob_prefix));
 				}
 			}
 		}
@@ -40,10 +46,11 @@ pub fn resolve_sources(
 	Ok(resolved)
 }
 
-fn prefixed(path: &Path, prefix: Option<&Path>) -> PathBuf {
-	match prefix {
-		Some(prefix) if !path.is_absolute() => prefix.join(path),
-		_ => path.to_path_buf(),
+fn prefixed(path: &Path, prefix: &Path) -> PathBuf {
+	if path.is_absolute() {
+		path.to_path_buf()
+	} else {
+		prefix.join(path)
 	}
 }
 
@@ -124,7 +131,7 @@ mod tests {
 	#[test]
 	fn workspace_file_sources_keep_their_declared_path() {
 		let sources = vec![SourceExpr::File(PathBuf::from("modules.a/greet.rs"))];
-		let resolved = resolve_sources(&sources, Path::new("/workspace/modules.a"), None, &[]).unwrap();
+		let resolved = resolve_sources(&sources, Path::new("/workspace/modules.a"), "modules.a", None, &[]).unwrap();
 		assert_eq!(resolved, vec![PathBuf::from("modules.a/greet.rs")]);
 	}
 
@@ -132,7 +139,8 @@ mod tests {
 	fn subrepo_file_sources_are_prefixed_with_the_subrepo_package() {
 		let sources = vec![SourceExpr::File(PathBuf::from("codec.c"))];
 		let prefix = PathBuf::from("vendor/codec/lib");
-		let resolved = resolve_sources(&sources, Path::new("/workspace/vendor/codec/lib"), Some(&prefix), &[]).unwrap();
+		let resolved =
+			resolve_sources(&sources, Path::new("/workspace/vendor/codec/lib"), "lib", Some(&prefix), &[]).unwrap();
 		assert_eq!(resolved, vec![PathBuf::from("vendor/codec/lib/codec.c")]);
 	}
 }

@@ -8,6 +8,12 @@ use crate::build::planner::ActionDag;
 pub(super) fn select_dag(prepared: &Prepared, dag: &ActionDag, expression: &str) -> Result<ActionDag, ForgeDiagnostic> {
 	let expr = forge_core::graph::query::parse(expression)?;
 	let ids = forge_core::graph::query::evaluate(&prepared.graph, &expr)?;
+	if ids.is_empty() {
+		return Err(ForgeDiagnostic::error(
+			codes::targets::UNKNOWN_TARGET,
+			format!("selection `{expression}` matched no components"),
+		));
+	}
 	let selected: std::collections::BTreeSet<String> =
 		ids.iter().map(|id| prepared.graph.component(*id).label.to_string()).collect();
 	let mut keep = std::collections::BTreeSet::new();
@@ -19,10 +25,10 @@ pub(super) fn select_dag(prepared: &Prepared, dag: &ActionDag, expression: &str)
 		.map(|(index, _)| index)
 		.collect();
 	if pending.is_empty() {
-		return Err(ForgeDiagnostic::error(
-			codes::targets::UNKNOWN_TARGET,
-			format!("selection `{expression}` matched no components"),
-		));
+		return Ok(ActionDag {
+			specs: Vec::new(),
+			deps: Vec::new(),
+		});
 	}
 	let producers: std::collections::BTreeMap<PathBuf, usize> = dag
 		.specs

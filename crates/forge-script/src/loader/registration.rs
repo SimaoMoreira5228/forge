@@ -31,8 +31,8 @@ pub(super) fn register_components(
 	let mut labels = Vec::new();
 	for decl in &decls {
 		let label = Label::in_subrepo(subrepo, package, decl.name.clone());
-		let sources = resolve_sources(&decl.sources, package_dir, source_prefix, generated)?;
-		let headers = resolve_sources(&decl.headers, package_dir, source_prefix, generated)?;
+		let sources = resolve_sources(&decl.sources, package_dir, package, source_prefix, generated)?;
+		let headers = resolve_sources(&decl.headers, package_dir, package, source_prefix, generated)?;
 		let kind = component_kind(decl);
 		graph.add_component(Component {
 			label: label.clone(),

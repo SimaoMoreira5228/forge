@@ -278,6 +278,9 @@ fn unit_metadata(crate_name, version, transition) {
 }
 
 fn build(ctx, plan) {
+	if ctx.srcs.len() == 0 {
+		throw `${ctx.kind} ${ctx.label} declares no sources`;
+	}
 	let rustc = rustc_for(ctx);
 	let edition = edition_for(ctx);
 	let name = crate_name(ctx);
@@ -405,9 +408,6 @@ fn build(ctx, plan) {
 	let crate_argument_files = if build_output != "" { link_args + build_output_argument_files(build_output) } else { link_args };
 
 	if ctx.kind == "library" {
-		if ctx.srcs.len() == 0 {
-			throw `library ${ctx.label} declares no sources`;
-		}
 		let out = ctx.lib_path(`lib${ctx.name}.rlib`);
 		let args = [
 			"--crate-type",

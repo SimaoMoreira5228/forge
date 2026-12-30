@@ -58,6 +58,127 @@ fn algebraic_selection_builds_only_the_matched_targets() {
 }
 
 #[test]
+fn nested_packages_find_sources_beside_their_build_file() {
+	if !have_compiler() {
+		eprintln!("skipping: no system compiler");
+		return;
+	}
+	let dir = std::env::temp_dir().join(format!("forge-inested-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	for package in ["globbed", "listed", "scripted", "app"] {
+		std::fs::create_dir_all(dir.join(package).join("src")).unwrap();
+	}
+	std::fs::write(
+		dir.join("FORGE_ROOT"),
+		"[project]\nname = \"nested\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.gcc]\nfrom = \"path\"\npath = \"/usr\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("globbed/FORGE.toml"),
+		"[library.globbed]\nvisibility = \"public\"\nsrcs = [\"${glob('src/*.c')}\"]\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("listed/FORGE.toml"),
+		"[library.listed]\nvisibility = \"public\"\nsrcs = [\"src/listed.c\"]\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("scripted/FORGE.rhai"),
+		"library(\"scripted\", #{ visibility: \"public\", srcs: glob(\"src/*.c\") });\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("app/FORGE.toml"),
+		"[binary.app]\nsrcs = [\"app/src/main.c\"]\ndeps = [\"//globbed:globbed\", \"//listed:listed\", \"//scripted:scripted\"]\n",
+	)
+	.unwrap();
+	for (package, value) in [("globbed", 1), ("listed", 2), ("scripted", 4)] {
+		std::fs::write(
+			dir.join(format!("{package}/src/{package}.c")),
+			format!("int {package}(void) {{ return {value}; }}\n"),
+		)
+		.unwrap();
+	}
+	std::fs::write(
+		dir.join("app/src/main.c"),
+		"int globbed(void); int listed(void); int scripted(void);\nint main(void) { return globbed() + listed() + scripted(); }\n",
+	)
+	.unwrap();
+
+	let (ok, log) = run_forge(&dir, &["build"]);
+	assert!(ok, "nested packages failed: {log}");
+	let status = std::process::Command::new(dir.join("forge-out/bin/debug/app"))
+		.status()
+		.unwrap();
+	assert_eq!(status.code(), Some(7));
+
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn header_only_libraries_export_headers_without_producing_archives() {
+	if !have_compiler() {
+		eprintln!("skipping: no system compiler");
+		return;
+	}
+	let dir = std::env::temp_dir().join(format!("forge-header-only-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(dir.join("include")).unwrap();
+	std::fs::create_dir_all(dir.join("src")).unwrap();
+	std::fs::write(
+		dir.join("FORGE_ROOT"),
+		"[project]\nname = \"headers\"\n\n[discovery]\ninclude = [\".\"]\n\n[toolchains.gcc]\nfrom = \"path\"\npath = \"/usr\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("FORGE.toml"),
+		"[library.api]\nvisibility = \"public\"\nhdrs = [\"include/api.h\"]\nincludes = [\"include\"]\n\n[binary.app]\ndeps = [\"api\"]\nsrcs = [\"src/main.c\"]\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("include/api.h"),
+		"static inline int api_value(void) { return 42; }\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dir.join("src/main.c"),
+		"#include \"api.h\"\nint main(void) { return api_value() == 42 ? 0 : 1; }\n",
+	)
+	.unwrap();
+
+	let (ok, log) = run_forge(&dir, &["build", "//:app"]);
+	assert!(ok, "header-only library build failed: {log}");
+	let status = std::process::Command::new(dir.join("forge-out/bin/debug/app"))
+		.status()
+		.unwrap();
+	assert!(status.success());
+	assert!(!dir.join("forge-out/lib/debug/libapi.a").exists());
+
+	let (ok, log) = run_forge(&dir, &["build", "//:api"]);
+	assert!(ok, "selecting the header-only library failed: {log}");
+
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn libraries_without_sources_or_headers_are_rejected() {
+	let dir = std::env::temp_dir().join(format!("forge-empty-library-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	std::fs::write(
+		dir.join("FORGE_ROOT"),
+		"[project]\nname = \"empty\"\n\n[discovery]\ninclude = [\".\"]\n",
+	)
+	.unwrap();
+	std::fs::write(dir.join("FORGE.toml"), "[library.empty]\nvisibility = \"public\"\n").unwrap();
+	let (ok, log) = run_forge(&dir, &["build"]);
+	assert!(!ok, "an empty library must fail: {log}");
+	assert!(log.contains("declares no sources"), "{log}");
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn selected_binary_builds_generated_headers_and_static_archives() {
 	if !have_compiler() {
 		return;

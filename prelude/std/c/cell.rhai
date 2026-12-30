@@ -305,8 +305,11 @@ fn link_one(ctx, objs, exe_dir, exe_path) {
 fn plan(ctx) { () }
 
 fn build(ctx, plan) {
-	if ctx.kind == "library" && ctx.srcs.len() == 0 {
-		throw `library ${ctx.label} declares no sources`;
+	if ctx.srcs.len() == 0 {
+		if ctx.kind == "library" && ctx.hdrs.len() > 0 {
+			return;
+		}
+		throw `${ctx.kind} ${ctx.label} declares no sources`;
 	}
 
 	let module_flags = [];

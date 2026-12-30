@@ -343,19 +343,15 @@ impl<'a> Planner<'a> {
 		if let Some(progress) = self.ctx.progress {
 			progress.phase(&format!("Lowering {label}..."));
 		}
-		if component.sources.is_empty() {
-			return Err(ForgeDiagnostic::error(
-				codes::inputs::MISSING_INPUT,
-				format!("`{label}` declares no sources"),
-			));
-		}
-		let language = cell_language(self.ctx.cells, &component.sources[0]).ok_or_else(|| {
+		let source = component
+			.sources
+			.first()
+			.or_else(|| component.headers.first())
+			.ok_or_else(|| ForgeDiagnostic::error(codes::inputs::MISSING_INPUT, format!("`{label}` declares no sources")))?;
+		let language = cell_language(self.ctx.cells, source).ok_or_else(|| {
 			ForgeDiagnostic::error(
 				codes::script::WRONG_TYPE,
-				format!(
-					"`{label}` declares `{}`, which no std cell handles",
-					component.sources[0].display()
-				),
+				format!("`{label}` declares `{}`, which no std cell handles", source.display()),
 			)
 			.with_help(format!(
 				"supported source types: {}",
@@ -564,6 +560,7 @@ impl<'a> Planner<'a> {
 		worker: Option<WorkerBinding>,
 	) -> Result<(), ForgeDiagnostic> {
 		let label = self.ctx.graph.component(id).label.to_string();
+		let actionless = actions.is_empty();
 		let archive_path: Option<PathBuf> = actions
 			.iter()
 			.find(|action| action.artifact.is_some())
@@ -627,7 +624,7 @@ impl<'a> Planner<'a> {
 		if let Some(product) = &archive_path {
 			self.product_of.insert(label.clone(), product.clone());
 		}
-		if kind == "library" {
+		if kind == "library" && !actionless {
 			let Some(archive) = archive_path else {
 				return Err(ForgeDiagnostic::error(
 					codes::script::WRONG_TYPE,
